@@ -153,6 +153,39 @@ if (baselineRoot && candidateRoot) {
       sameOriginCandidate.distinctSameOriginTransfer.priorOrigin,
       sameOriginCandidate.distinctSameOriginTransfer.priorDestination,
     ];
+    const sameDayFixture = ({ priorCategory = 'expense', priorStatus = 'registered', candidateCategory = 'expense' } = {}) => {
+      const priorSource = 'bank:offline-same-day-prior';
+      const prior = {
+        id: 'same-day-prior', account: 'account', date: candidate.date, amount: candidate.amount,
+        payee: 'same-day-prior-payee', category: priorCategory, imported_id: priorSource,
+        notes: `Prior purchase\nhttps://drive.google.com/file/d/statement123/view\nsource=${priorSource}`,
+      };
+      return {
+        candidate: {
+          ...candidate, sourceId: 'bank:offline-same-day-row2', category: candidateCategory,
+          ...(candidateCategory == null ? { categoryReason: 'Items unknown' } : { categoryReason: undefined }),
+          payeeName: 'New Merchant',
+          distinctSameDayStatementExpense: {
+            statementFileId: 'statement123', priorMerchant: 'Prior Merchant', newMerchant: 'New Merchant',
+            priorTransaction: structuredClone(prior), evidence: 'Full statement identifies two distinct merchant rows.',
+          },
+        },
+        transactions: [prior], payees: [{ id: 'same-day-prior-payee', name: 'Prior Merchant' }],
+        ledger: { cashflows: { [priorSource]: {
+          type: 'expense', id: prior.id, currency: 'CLP', account: prior.account, date: prior.date,
+          amount: prior.amount, category: priorCategory, status: priorStatus, driveFileIds: ['statement123'],
+          sourceIds: [], verifiedAt: '2026-09-03T00:00:00Z',
+        } } },
+      };
+    };
+    const sameDayRegistered = sameDayFixture();
+    const sameDayReview = sameDayFixture({ priorCategory: null, priorStatus: 'review', candidateCategory: null });
+    const sameDayInvalidEvidence = sameDayFixture();
+    sameDayInvalidEvidence.candidate.distinctSameDayStatementExpense.evidence = '';
+    const sameDayConflict = sameDayFixture();
+    sameDayConflict.transactions[0] = { ...sameDayConflict.transactions[0], amount: candidate.amount - 1 };
+    const sameDayUnverified = sameDayFixture();
+    sameDayUnverified.ledger.cashflows['bank:offline-same-day-prior'].status = 'pending';
     const registeredPriorSource = 'bank:offline-prior';
     const registeredSameOriginCandidate = structuredClone(sameOriginCandidate);
     registeredSameOriginCandidate.sourceId = 'bank:offline-same-origin-registered';
@@ -362,6 +395,22 @@ if (baselineRoot && candidateRoot) {
         accounts: verifiedLineAccounts, payees: verifiedLinePayees, transactions: verifiedLineTransactions,
         ledger: { cashflows: { [verifiedLinePriorSource]: { ...verifiedLineLedger.cashflows[verifiedLinePriorSource], status: 'review' } } },
         expected: { action: 'review', reason: 'Unverified prior line payment', phase: 'reject' } },
+      { name: 'same-day-registered-preview', args: [['plan']], candidate: sameDayRegistered.candidate,
+        transactions: sameDayRegistered.transactions, payees: sameDayRegistered.payees, ledger: sameDayRegistered.ledger,
+        expected: { action: 'create', phase: 'preview' } },
+      { name: 'same-day-review-apply-retry', args: [['apply', '--run-id', 'lease', '--commit'], ['apply', '--run-id', 'lease', '--commit']],
+        candidate: sameDayReview.candidate, lease: true, transactions: sameDayReview.transactions,
+        payees: sameDayReview.payees, ledger: sameDayReview.ledger,
+        expected: { action: 'create', phase: 'retry', auditStatus: 'review', label: 'Actual/Review' } },
+      { name: 'same-day-invalid-evidence-reject', args: [['plan']], candidate: sameDayInvalidEvidence.candidate,
+        transactions: sameDayInvalidEvidence.transactions, payees: sameDayInvalidEvidence.payees, ledger: sameDayInvalidEvidence.ledger,
+        expected: { action: 'review', reason: 'Invalid same-day statement evidence', phase: 'reject' } },
+      { name: 'same-day-prior-conflict-reject', args: [['plan']], candidate: sameDayConflict.candidate,
+        transactions: sameDayConflict.transactions, payees: sameDayConflict.payees, ledger: sameDayConflict.ledger,
+        expected: { action: 'review', reason: 'Conflicting same-day statement expense', phase: 'reject' } },
+      { name: 'same-day-unverified-source-reject', args: [['plan']], candidate: sameDayUnverified.candidate,
+        transactions: sameDayUnverified.transactions, payees: sameDayUnverified.payees, ledger: sameDayUnverified.ledger,
+        expected: { action: 'review', reason: 'Unverified same-day statement source', phase: 'reject' } },
       { name: 'gmail-preview', args: [['plan']], candidate: gmailCandidate, transactions: [gmailPrior],
         payees: [{ id: 'gmail-prior-payee', name: 'Prior Merchant' }], ledger: { records: { 'abcdef0123456789': gmailRecord } },
         expected: { action: 'create', phase: 'preview' } },

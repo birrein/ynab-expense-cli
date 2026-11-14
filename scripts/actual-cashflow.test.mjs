@@ -114,6 +114,7 @@ test('same-day exception fails closed on source, prior, merchant, date and confl
  ({c})=>c.distinctStatementRows={},
  ({c})=>c.categoryReason='',
 ]){const x=sameDayVerified();mutate(x);assert.equal(classifyCashflow(x.c,x.s,x.l).action,'review')}});
+test('same-day classifier preserves final exact match coverage and review result',()=>{const {s,c,l}=sameDayVerified();assert.deepEqual(classifyCashflow(c,s,l),{action:'create',payeeAction:'create',label:'Actual/Review'});s.transactions.push({...s.transactions[0],id:'extra'});assert.deepEqual(classifyCashflow(c,s,l),{action:'review',reason:'Same-day statement evidence does not cover all matches'})});
 
 const identicalRows=()=>{
  const s=snap();s.payees.push({id:'shop',name:'Shop'});const source='bank:test:row1of2';

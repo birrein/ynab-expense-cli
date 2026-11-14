@@ -11,6 +11,7 @@ import { validateDistinctSameOriginTransfer } from './actual-runtime/domain/cash
 import { validateDistinctVerifiedLinePayment } from './actual-runtime/domain/cashflow-verified-line-payment-policy.ts';
 import { validateDistinctLegacyLineMatch } from './actual-runtime/domain/cashflow-legacy-line-policy.ts';
 import { validateDistinctIdenticalStatementRows } from './actual-runtime/domain/cashflow-identical-statement-rows-policy.ts';
+import { validateDistinctSameDayStatementExpense } from './actual-runtime/domain/cashflow-same-day-statement-policy.ts';
 const review=reason=>({action:'review',reason});
 const notes=c=>[c.notes,...(c.type==='expense'&&c.category==null?['Categoría pendiente: '+c.categoryReason]:[]),...c.sourceIds.map(x=>'https://mail.google.com/mail/u/0/#all/'+x),...(c.driveFileIds??[]).map(x=>'https://drive.google.com/file/d/'+x+'/view'),'source='+c.sourceId].filter(Boolean).join('\n');
 export function pendingInterestSourceConflict(candidate,ledger){const encoded=JSON.stringify(candidate);return Object.values(ledger.distinctInterestIntents??{}).some(a=>a?.status==='pending'&&a.candidate&&[a.candidate.sourceId,...(a.candidate.sourceIds??[])].some(id=>typeof id==='string'&&id&&encoded.includes(id)));}
@@ -33,12 +34,7 @@ export function classifyCashflow(c,s,ledger={},readbackId=null){
   const validation=validateDistinctIdenticalStatementRows(c,s,ledger,payeeAction);if(validation.action==='review')return validation;
  }
  if(Object.hasOwn(c,'distinctSameDayStatementExpense')){
-  const d=c.distinctSameDayStatementExpense,fields=['statementFileId','priorMerchant','newMerchant','priorTransaction','evidence'];
-  const merchantKey=x=>normalizedPayee(x).replace(/[^\p{L}\p{N}]+/gu,' ').trim().replace(/\s+/gu,' ');
-  if(c.type!=='expense'||!Number.isFinite(Date.parse(c.date))||new Date(c.date+'T12:00:00Z').toISOString().slice(0,10)!==c.date||!d||typeof d!=='object'||Array.isArray(d)||Object.keys(d).length!==fields.length||Object.keys(d).some(k=>!fields.includes(k))||!(c.driveFileIds??[]).includes(d.statementFileId)||typeof d.evidence!=='string'||!d.evidence.trim()||typeof d.priorMerchant!=='string'||!d.priorMerchant.trim()||typeof d.newMerchant!=='string'||normalizedPayee(d.newMerchant)!==normalizedPayee(c.payeeName)||merchantKey(d.priorMerchant)===merchantKey(d.newMerchant))return review('Invalid same-day statement evidence');
-  const t=d.priorTransaction,old=s.transactions.find(x=>x.id===t?.id),payee=s.payees.find(x=>x.id===t?.payee&&!x.transfer_acct),src=ledger.cashflows?.[t?.imported_id];
-  if(!t||typeof t.id!=='string'||!t.id||!old||!isDeepStrictEqual(old,t)||t.account!==c.account||t.date!==c.date||t.amount!==c.amount||t.transfer_id||t.is_parent||t.is_child||t.parent_id||t.schedule||t.tombstone||t.subtransactions?.length||typeof t.imported_id!=='string'||!/^bank:[A-Za-z0-9:_-]+$/.test(t.imported_id)||t.imported_id===c.sourceId||!payee?.name||normalizedPayee(payee.name)!==normalizedPayee(d.priorMerchant)||!String(t.notes??'').split('\n').includes('https://drive.google.com/file/d/'+d.statementFileId+'/view')||!String(t.notes??'').split('\n').includes('source='+t.imported_id))return review('Conflicting same-day statement expense');
-  if(!src||src.type!=='expense'||src.id!==t.id||src.currency!==c.currency||src.account!==t.account||src.date!==t.date||src.amount!==t.amount||(src.category??null)!==(t.category??null)||!['registered','review'].includes(src.status)||!src.verifiedAt||!Array.isArray(src.driveFileIds)||!src.driveFileIds.includes(d.statementFileId)||!Array.isArray(src.sourceIds??[])||(src.sourceIds??[]).some(id=>c.sourceIds.includes(id)))return review('Unverified same-day statement source');
+  const validation=validateDistinctSameDayStatementExpense(c,s,ledger);if(validation.action==='review')return validation;
  }
  if(Object.hasOwn(c,'distinctVerifiedStatementMatches')){
   const d=c.distinctVerifiedStatementMatches,fields=['statementFileId','newStatementDescriptor','evidence','matches'];
