@@ -156,6 +156,23 @@ test('malformed cashflow note plan preserves the legacy CLI assertion and state'
  assert.deepEqual((await readdir(fixture.root)).sort(),['candidate.json','state.json']);
 });
 
+test('unsupported cashflow split currency preserves the legacy CLI rejection and state',async t=>{
+ const fixture=await compatibilityFixture(t);
+ const stateBytes='{}';
+ await mkdir(fixture.root,{recursive:true});
+ await writeFile(join(fixture.root,'state.json'),stateBytes);
+ const file=join(fixture.root,'candidate.json');
+ await writeFile(file,JSON.stringify({cashflowSplitResolution:true,currency:'EUR'}));
+
+ const result=fixture.run('plan','--file',file);
+
+ assert.equal(result.status,1);
+ assert.equal(result.stdout,'');
+ assert.equal(result.stderr,"Cannot read properties of undefined (reading 'syncId')\n");
+ assert.equal(await readFile(join(fixture.root,'state.json'),'utf8'),stateBytes);
+ assert.deepEqual((await readdir(fixture.root)).sort(),['candidate.json','state.json']);
+});
+
 const commandUsage='Commands: inventory, adopt-budgets --commit, snapshot --currency CLP|USD, status, begin-run, plan --file JSON, apply --file JSON --run-id ID --commit, remove --file JSON [--run-id ID --commit], finish-run --file JSON --run-id ID';
 
 test('missing command prints usage and creates only the isolated state root',async t=>{
