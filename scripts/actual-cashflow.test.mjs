@@ -1,4 +1,5 @@
-import test from 'node:test';import assert from 'node:assert/strict';import {classifyCashflow,cashflow} from './actual-cashflow.mjs';
+import test from 'node:test';import assert from 'node:assert/strict';import {classifyCashflow} from './actual-cashflow.mjs';import {cashflow as registerCashflow} from './actual-runtime/application/cashflow-operations.ts';import {createCashflowAdapter} from './actual-runtime/adapters/cashflow-adapter.ts';
+const cashflow=(candidate,commit,ctx)=>registerCashflow(candidate,commit,createCashflowAdapter(ctx));
 const base={cashflow:true,type:'transfer',currency:'CLP',account:'a',destination:'b',date:'2026-09-01',amount:-50000,sourceId:'bank:ABC123',sourceIds:['abc'],evidence:'Bank origin',counterpartyEvidence:'Bank destination',notes:'Own transfer'};
 const snap=()=>({accounts:[{id:'a',closed:false,offbudget:false},{id:'b',closed:false,offbudget:false}],payees:[{id:'pb',transfer_acct:'b'},{id:'pa',transfer_acct:'a'}],categories:[{id:'income',is_income:true}],transactions:[]});
 test('previews a verified native transfer',()=>assert.equal(classifyCashflow(base,snap()).action,'create'));

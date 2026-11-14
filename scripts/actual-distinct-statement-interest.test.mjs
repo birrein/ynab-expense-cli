@@ -1,4 +1,5 @@
-import test from 'node:test';import assert from 'node:assert/strict';import {classifyCashflow,cashflow} from './actual-cashflow.mjs';
+import test from 'node:test';import assert from 'node:assert/strict';import {classifyCashflow} from './actual-cashflow.mjs';import {cashflow as registerCashflow} from './actual-runtime/application/cashflow-operations.ts';import {createCashflowAdapter} from './actual-runtime/adapters/cashflow-adapter.ts';
+const cashflow=(candidate,commit,ctx)=>registerCashflow(candidate,commit,createCashflowAdapter(ctx));
 function fixture(){
  const t={id:'prior',account:'a',date:'2024-09-10',amount:200,payee:'interest',category:'income',imported_id:'bank:interest:11111111',notes:'Interest\nhttps://drive.google.com/file/d/statement1/view\nsource=bank:interest:11111111',transfer_id:null,is_parent:false,is_child:false};
  const s={accounts:[{id:'a',closed:false,offbudget:false}],payees:[{id:'interest',name:'Interest'}],categories:[{id:'income',is_income:true,hidden:false}],transactions:[structuredClone(t)]};

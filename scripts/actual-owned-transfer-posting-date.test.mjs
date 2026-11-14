@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as moduleUnderTest from './actual-transfer-posting-dates.mjs';
-import {classifyCashflow,cashflow} from './actual-cashflow.mjs';
+import {classifyCashflow} from './actual-cashflow.mjs';
+import {cashflow as registerCashflow} from './actual-runtime/application/cashflow-operations.ts';
+import {createCashflowAdapter} from './actual-runtime/adapters/cashflow-adapter.ts';
+const cashflow=(candidate,commit,ctx)=>registerCashflow(candidate,commit,createCashflowAdapter(ctx));
 
 const sourceId='bank:example:20251030:card:500000',receiptId='19a3774fd48200a2',destinationStatementId='card-statement-verified';
 const notes=`Payment\nhttps://mail.google.com/mail/u/0/#all/${receiptId}\nhttps://drive.google.com/file/d/${destinationStatementId}/view\nsource=${sourceId}`;
