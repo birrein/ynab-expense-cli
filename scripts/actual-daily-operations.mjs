@@ -105,7 +105,7 @@ async function financial(c,commit){
   return resolveCashflowCategory(c,commit,ports);
  }
  if(Object.hasOwn(c,'cashflowSplitResolution'))return (await import('./actual-cashflow-split.mjs')).resolveCashflowSplit(c,commit,{connect,snapshot,backup,requireRun,readState:state,save,json});
- if(Object.hasOwn(c,'cashflowNotesAmendment'))return (await import('./actual-cashflow-notes.mjs')).amendCashflowNotes(c,commit,{connect,snapshot,backup,requireRun,readState:state,save,json});
+ if(Object.hasOwn(c,'cashflowNotesAmendment')){const [{amendCashflowNotes},{createCashflowNoteAdapter}]=await Promise.all([import('./actual-runtime/application/amend-cashflow-notes.ts'),import('./actual-runtime/adapters/cashflow-note-adapter.ts')]);return amendCashflowNotes(c,commit,createCashflowNoteAdapter({BUDGETS,connect,snapshot,backup,requireRun,readState:state,save,json}));}
  if(Object.hasOwn(c,'historicalExpenseAmountCorrection'))return (await import('./actual-historical-amount.mjs')).correctHistoricalAmount(c,commit,{connect,snapshot,backup,requireRun,readState:state,save,json});
  if(Object.hasOwn(c,'historicalPartialAccountMigration'))return (await import('./actual-partial-account-migration.mjs')).migratePartialAccount(c,commit,{connect,snapshot,backup,requireRun,readState:state,save,json,expectedPlan:option('--expected-plan'),readDashboard:async api=>(await api.runQuery(api.q('dashboard').select('*'))).data});
  if(Object.hasOwn(c,'crossAccountRefundOverlap'))return (await import('./actual-cross-account-overlap.mjs')).retireCrossAccountOverlap(c,commit,{connect,snapshot,backup,requireRun,readState:state,save,json,expectedPlan:option('--expected-plan'),readDashboard:async api=>(await api.runQuery(api.q('dashboard').select('*'))).data});
