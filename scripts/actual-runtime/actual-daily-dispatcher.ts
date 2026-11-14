@@ -48,6 +48,25 @@ export function createFinancialCommandHandlers({ candidateReader, lock, operatio
   };
 }
 
+export interface AdministrativeCommandOperations {
+  inventory(args: readonly string[]): Promise<unknown>;
+  snapshot(args: readonly string[], currency: string | null | undefined): Promise<unknown>;
+  adoptBudgets(args: readonly string[]): Promise<unknown>;
+}
+
+export interface AdministrativeCommandPorts {
+  lock: ExclusiveLock;
+  operations: AdministrativeCommandOperations;
+}
+
+export function createAdministrativeCommandHandlers({ lock, operations }: AdministrativeCommandPorts): CommandHandlers {
+  return {
+    inventory: args => operations.inventory(args),
+    snapshot: args => operations.snapshot(args, option(args, '--currency')),
+    'adopt-budgets': args => lock.runExclusive(() => operations.adoptBudgets(args)),
+  };
+}
+
 export async function dispatchCommand(
   argv: readonly string[],
   handlers: CommandHandlers,

@@ -1,12 +1,13 @@
 #!/usr/bin/env node
-import { createFinancialCommandHandlers, dispatchCommand } from './actual-daily-dispatcher.ts';
+import { createAdministrativeCommandHandlers, createFinancialCommandHandlers, dispatchCommand } from './actual-daily-dispatcher.ts';
 import { getStatus } from './application/get-status.ts';
 import { createDailyStateReader, dailyReportReader, dailyStatePath, dailyWriteLock } from './adapters/daily-state-reader.ts';
 import { santiagoCalendarClock } from './adapters/santiago-calendar-clock.ts';
-import { cleanupTemporaryClients, commandHandlers, financialCommandOperations } from '../actual-daily-operations.mjs';
+import { administrativeCommandOperations, cleanupTemporaryClients, commandHandlers, financialCommandOperations } from '../actual-daily-operations.mjs';
 
 const handlers = {
   ...commandHandlers,
+  ...createAdministrativeCommandHandlers({ lock: dailyWriteLock, operations: administrativeCommandOperations }),
   ...createFinancialCommandHandlers({ candidateReader: dailyReportReader, lock: dailyWriteLock, operations: financialCommandOperations }),
   'begin-run': async () => {
     const [{ beginRun }, { dailyStateStore, dailyWriteLock }, { leaseIdGenerator }] = await Promise.all([

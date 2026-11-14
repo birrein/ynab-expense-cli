@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, writeFile, rename, rm } from 'node:fs/promise
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
-import { dailyRoot as root, dailyStatePath as statePath, readDailyState, dailyStateStore, dailyWriteLock } from './actual-runtime/adapters/daily-state-reader.ts';
+import { dailyRoot as root, readDailyState, dailyStateStore } from './actual-runtime/adapters/daily-state-reader.ts';
 import { santiagoCalendarClock } from './actual-runtime/adapters/santiago-calendar-clock.ts';
 import { prefixNoteTags } from './actual-note-tags.mjs';
 import { amendTransactionNotes } from './actual-transaction-notes.mjs';
@@ -21,7 +21,6 @@ const json=async(p,v)=>writeFile(p,JSON.stringify(v,null,2)+'\n',{mode:0o600});
 await mkdir(root,{recursive:true,mode:0o700});
 const state=()=>readDailyState();
 async function save(s){return dailyStateStore.writeAtomically(s);}
-const locked=fn=>dailyWriteLock.runExclusive(fn);
 async function requireRun(){const s=await state();assert(s.activeRun&&s.activeRun.id===option('--run-id'),'Run lease missing or owned by another execution');return s;}
 function assertNoPendingCrossCurrencyDebt(s){assert(!Object.values(s.crossCurrencyDebtTransfers??{}).some(x=>x?.status==='pending'),'Pending cross-currency debt transfer requires investigation');assert(!Object.values(s.transferPostingDateCorrections??{}).some(x=>x?.status==='pending'),'Pending transfer posting date correction requires investigation');assert(!Object.values(s.ownedTransferPostingDateCorrections??{}).some(x=>x?.status==='pending'),'Pending owned transfer posting date correction requires investigation');assert(!Object.values(s.incomeStatementDateCorrections??{}).some(x=>x?.status==='pending'),'Pending income statement date correction requires investigation');assert(!Object.values(s.expenseStatementDateCorrections??{}).some(x=>x?.status==='pending'),'Pending expense statement date correction requires investigation');assert(!pendingStatementCreditConflict(s),'Pending statement credit requires investigation');}
 async function connect(syncId){
@@ -466,39 +465,41 @@ async function removeCandidate(c,commit){
  if((await import('./actual-statement-fx-expense.mjs')).migrationSourceConflict(c,await state()))return {action:'review',reason:'Source or transaction belongs to completed cross-budget expense migration'};
  return removeFinancial(c,false);
 }
-function withArgs(handler){return async suppliedArgs=>{args=[...suppliedArgs];return handler();};}
 async function withSuppliedArgs(suppliedArgs,operation){args=[...suppliedArgs];return operation();}
 export const financialCommandOperations={
  plan:(suppliedArgs,candidate)=>withSuppliedArgs(suppliedArgs,()=>financial(candidate,false)),
  apply:(suppliedArgs,candidate)=>withSuppliedArgs(suppliedArgs,()=>financial(candidate,true)),
  remove:(suppliedArgs,candidate,commit)=>withSuppliedArgs(suppliedArgs,()=>removeCandidate(candidate,commit)),
 };
-export const commandHandlers={
- inventory:withArgs(async()=>{const{api}=await connect();try{return await api.getBudgets();}finally{await api.shutdown();}}),
- snapshot:withArgs(async()=>{
-  const currency=option('--currency');assert(BUDGETS[currency]);const{api}=await connect(BUDGETS[currency].syncId);
-  try{const s=await snapshot(api),path=root+'/snapshot-'+currency+'-'+Date.now()+'.json';await json(path,s);return {path,accounts:s.accounts,categories:s.categories,transactions:s.transactions.length};}finally{await api.shutdown();}
- }),
- 'adopt-budgets':withArgs(async()=>locked(async()=>{
-  assert(args.includes('--commit'),'--commit required');
-  const pendingState=await state();if(Object.keys(pendingState.crossAccountGmailDuplicates??{}).length)assert(!(await import('./actual-cross-account-gmail-dedup.mjs')).hasPendingGmailDedup(pendingState),'Pending Gmail duplicate requires investigation');assert(!Object.values(pendingState.uberSplitDuplicates??{}).some(x=>x?.status==='pending'),'Pending Uber split retirement requires investigation');assert(!Object.values(pendingState.crossAccountRefundOverlaps??{}).some(x=>x?.status==='pending'),'Pending cross-account refund overlap requires investigation');assert(!Object.values(pendingState.providerRideDedups??{}).some(x=>x?.status==='pending'),'Pending provider ride retirement requires investigation');assert(!Object.values(pendingState.uberCashReconstructions??{}).some(x=>x?.status==='pending'),'Pending Uber Cash reconstruction requires investigation');
-  assertNoPendingCrossCurrencyDebt(pendingState);
-  assert(!(await import('./actual-statement-fx-expense.mjs')).hasPendingFxExpenseMigration(pendingState),'Pending FX expense migration requires investigation');
-  if(Object.keys(pendingState.mixedUberCashSplits??{}).length)assert(!(await import('./actual-uber-mixed-split.mjs')).hasPendingMixedSplit(pendingState),'Pending mixed Uber Cash split requires investigation');
-  assert(!(await import('./actual-uber-mixed-component.mjs')).hasPendingMixedComponent(pendingState),'Pending mixed Uber Cash component requires investigation');
-  assert(!(await import('./actual-partial-account-migration.mjs')).hasPendingPartialMigration(pendingState),'Pending historical account migration requires investigation');
-  const{api}=await connect();let budgets;try{budgets=await api.getBudgets();}finally{await api.shutdown();}
-  const targets=[...Object.entries(BUDGETS).map(([currency,b])=>({currency,...b})),{currency:'YNAB-CLP',syncId:'84c7b3ba-8389-4b0c-9bad-59041c29c0d2',name:'Archivo YNAB CLP'},{currency:'YNAB-USD',syncId:'51e1e127-74c7-4052-8bba-c691d1cb53f1',name:'Archivo YNAB USD'}];
-  const results=[];
-  for(const t of targets){
-   assert(budgets.some(b=>b.groupId===t.syncId),'Missing expected budget');
-   const{api,rt}=await connect(t.syncId);let before,dir;
-   try{before=await snapshot(api);dir=await backup(api,t.currency,before);await rt.send('save-prefs',{budgetName:t.name});await api.sync();}finally{await api.shutdown();}
-   const fresh=await connect(t.syncId);
-   try{equal(await snapshot(fresh.api),before,'Renaming changed financial data');const b=(await fresh.api.getBudgets()).find(b=>b.groupId===t.syncId);assert.equal(b.name,t.name);results.push({name:t.name,syncId:t.syncId,backup:dir,verified:true});}finally{await fresh.api.shutdown();}
-  }return results;
- }))
+async function inventoryBudgets(){const{api}=await connect();try{return await api.getBudgets();}finally{await api.shutdown();}}
+async function createSnapshot(currency){assert(BUDGETS[currency]);const{api}=await connect(BUDGETS[currency].syncId);
+ try{const s=await snapshot(api),path=root+'/snapshot-'+currency+'-'+Date.now()+'.json';await json(path,s);return {path,accounts:s.accounts,categories:s.categories,transactions:s.transactions.length};}finally{await api.shutdown();}
+}
+async function adoptBudgets(){
+ assert(args.includes('--commit'),'--commit required');
+ const pendingState=await state();if(Object.keys(pendingState.crossAccountGmailDuplicates??{}).length)assert(!(await import('./actual-cross-account-gmail-dedup.mjs')).hasPendingGmailDedup(pendingState),'Pending Gmail duplicate requires investigation');assert(!Object.values(pendingState.uberSplitDuplicates??{}).some(x=>x?.status==='pending'),'Pending Uber split retirement requires investigation');assert(!Object.values(pendingState.crossAccountRefundOverlaps??{}).some(x=>x?.status==='pending'),'Pending cross-account refund overlap requires investigation');assert(!Object.values(pendingState.providerRideDedups??{}).some(x=>x?.status==='pending'),'Pending provider ride retirement requires investigation');assert(!Object.values(pendingState.uberCashReconstructions??{}).some(x=>x?.status==='pending'),'Pending Uber Cash reconstruction requires investigation');
+ assertNoPendingCrossCurrencyDebt(pendingState);
+ assert(!(await import('./actual-statement-fx-expense.mjs')).hasPendingFxExpenseMigration(pendingState),'Pending FX expense migration requires investigation');
+ if(Object.keys(pendingState.mixedUberCashSplits??{}).length)assert(!(await import('./actual-uber-mixed-split.mjs')).hasPendingMixedSplit(pendingState),'Pending mixed Uber Cash split requires investigation');
+ assert(!(await import('./actual-uber-mixed-component.mjs')).hasPendingMixedComponent(pendingState),'Pending mixed Uber Cash component requires investigation');
+ assert(!(await import('./actual-partial-account-migration.mjs')).hasPendingPartialMigration(pendingState),'Pending historical account migration requires investigation');
+ const{api}=await connect();let budgets;try{budgets=await api.getBudgets();}finally{await api.shutdown();}
+ const targets=[...Object.entries(BUDGETS).map(([currency,b])=>({currency,...b})),{currency:'YNAB-CLP',syncId:'84c7b3ba-8389-4b0c-9bad-59041c29c0d2',name:'Archivo YNAB CLP'},{currency:'YNAB-USD',syncId:'51e1e127-74c7-4052-8bba-c691d1cb53f1',name:'Archivo YNAB USD'}];
+ const results=[];
+ for(const t of targets){
+  assert(budgets.some(b=>b.groupId===t.syncId),'Missing expected budget');
+  const{api,rt}=await connect(t.syncId);let before,dir;
+  try{before=await snapshot(api);dir=await backup(api,t.currency,before);await rt.send('save-prefs',{budgetName:t.name});await api.sync();}finally{await api.shutdown();}
+  const fresh=await connect(t.syncId);
+  try{equal(await snapshot(fresh.api),before,'Renaming changed financial data');const b=(await fresh.api.getBudgets()).find(b=>b.groupId===t.syncId);assert.equal(b.name,t.name);results.push({name:t.name,syncId:t.syncId,backup:dir,verified:true});}finally{await fresh.api.shutdown();}
+ }return results;
+}
+export const administrativeCommandOperations={
+ inventory:suppliedArgs=>withSuppliedArgs(suppliedArgs,inventoryBudgets),
+ snapshot:(suppliedArgs,currency)=>withSuppliedArgs(suppliedArgs,()=>createSnapshot(currency)),
+ adoptBudgets:suppliedArgs=>withSuppliedArgs(suppliedArgs,adoptBudgets),
 };
+export const commandHandlers={};
 
 export async function cleanupTemporaryClients(){
  for(const dataDir of temporaryClients){

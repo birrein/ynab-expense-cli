@@ -199,3 +199,16 @@ test('apply without --commit fails before locking or changing scratch state',asy
  assert.equal(await readFile(join(fixture.root,'state.json'),'utf8'),stateBytes);
  assert.deepEqual(await readdir(fixture.root),['state.json']);
 });
+
+test('adopt-budgets without --commit preserves streams, state bytes, and releases its lock',async t=>{
+ const fixture=await compatibilityFixture(t);
+ const stateBytes='{"marker":"unchanged"}';
+ await mkdir(fixture.root,{recursive:true});
+ await writeFile(join(fixture.root,'state.json'),stateBytes);
+ const result=fixture.run('adopt-budgets');
+ assert.equal(result.status,1);
+ assert.equal(result.stdout,'');
+ assert.equal(result.stderr,'--commit required\n');
+ assert.equal(await readFile(join(fixture.root,'state.json'),'utf8'),stateBytes);
+ assert.deepEqual(await readdir(fixture.root),['state.json']);
+});
