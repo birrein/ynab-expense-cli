@@ -9,26 +9,9 @@ import {
 } from './actual-runtime/domain/cashflow-statement-evidence-policy.ts';
 import { validateDistinctSameOriginTransfer } from './actual-runtime/domain/cashflow-same-origin-transfer-policy.ts';
 import { validateDistinctVerifiedLinePayment } from './actual-runtime/domain/cashflow-verified-line-payment-policy.ts';
+import { validateDistinctLegacyLineMatch } from './actual-runtime/domain/cashflow-legacy-line-policy.ts';
 const review=reason=>({action:'review',reason});
 const notes=c=>[c.notes,...(c.type==='expense'&&c.category==null?['Categoría pendiente: '+c.categoryReason]:[]),...c.sourceIds.map(x=>'https://mail.google.com/mail/u/0/#all/'+x),...(c.driveFileIds??[]).map(x=>'https://drive.google.com/file/d/'+x+'/view'),'source='+c.sourceId].filter(Boolean).join('\n');
-function migratedLegacyLinePair(c,s,ledger){
- const r=ledger.cashflows?.[c.sourceId],d=c.distinctLegacyLineMatch;
- if(!r||r.status!=='registered'||!r.verifiedAt||!isDeepStrictEqual(r.distinctLegacyLineMatch,d))return null;
- for(const k of ['type','currency','account','destination','date','amount','evidence','counterpartyEvidence','sourceIds','driveFileIds'])if(!isDeepStrictEqual(r[k],c[k]))return null;
- const registered=s.transactions.filter(t=>t.imported_id===c.sourceId);if(registered.length!==1||registered[0].id!==r.id||registered[0].transfer_id!==r.counterpartId)return null;
- const candidates=[];
- for(const audit of Object.values(ledger.historicalAccountMigrations??{})){
-  if(audit?.status!=='complete'||!audit.backup||!audit.verifiedAt||typeof audit.sourceAccount!=='string'||typeof audit.destinationAccount!=='string'||audit.sourceAccount===audit.destinationAccount||!Array.isArray(audit.legacyLineMappings))continue;
-  for(const m of audit.legacyLineMappings){
-   if(m?.sourceId!==c.sourceId||!isDeepStrictEqual(m.oldPrior,d.priorTransaction)||!isDeepStrictEqual(m.oldCounterpart,d.priorCounterpart)||!m.oldPrior||!m.oldCounterpart||m.oldCounterpart.account!==audit.sourceAccount)continue;
-   const oldPayees=s.payees.filter(x=>x.transfer_acct===audit.sourceAccount),newPayees=s.payees.filter(x=>x.transfer_acct===audit.destinationAccount);
-   if(oldPayees.length!==1||newPayees.length!==1||m.oldPrior.payee!==oldPayees[0].id)continue;
-   if(!isDeepStrictEqual(m.newPrior,{...m.oldPrior,payee:newPayees[0].id})||!isDeepStrictEqual(m.newCounterpart,{...m.oldCounterpart,account:audit.destinationAccount}))continue;
-   candidates.push({prior:m.newPrior,counterpart:m.newCounterpart});
-  }
- }
- return candidates.length===1?candidates[0]:null;
-}
 export function pendingInterestSourceConflict(candidate,ledger){const encoded=JSON.stringify(candidate);return Object.values(ledger.distinctInterestIntents??{}).some(a=>a?.status==='pending'&&a.candidate&&[a.candidate.sourceId,...(a.candidate.sourceIds??[])].some(id=>typeof id==='string'&&id&&encoded.includes(id)));}
 export function classifyCashflow(c,s,ledger={},readbackId=null){
  const validation=validateCashflowCandidate(c,s,ledger);if(!validation.ok)return validation.action;
@@ -43,14 +26,7 @@ export function classifyCashflow(c,s,ledger={},readbackId=null){
   const validation=validateDistinctVerifiedLinePayment(c,s,ledger);if(validation.action==='review')return validation;
  }
  if(Object.hasOwn(c,'distinctLegacyLineMatch')){
-  const d=c.distinctLegacyLineMatch,fields=['statementFileId','priorStatementDate','priorReceiptId','priorStatementDescriptor','newStatementDescriptor','priorTransaction','priorCounterpart','evidence'];
-  const validDate=x=>typeof x==='string'&&/^\d{4}-\d\d-\d\d$/.test(x)&&Number.isFinite(Date.parse(x))&&new Date(x+'T12:00:00Z').toISOString().slice(0,10)===x;
-  if(c.type!=='transfer'||!validDate(c.date)||!d||typeof d!=='object'||Array.isArray(d)||Object.keys(d).length!==fields.length||Object.keys(d).some(k=>!fields.includes(k))||!(c.driveFileIds??[]).includes(d.statementFileId)||typeof d.priorReceiptId!=='string'||!/^[a-f0-9]{16}$/i.test(d.priorReceiptId)||c.sourceIds.includes(d.priorReceiptId)||!validDate(d.priorStatementDate)||d.priorStatementDate===c.date||Math.abs(Date.parse(d.priorStatementDate)-Date.parse(c.date))>4*86400000||typeof d.evidence!=='string'||!d.evidence.trim()||typeof d.priorStatementDescriptor!=='string'||!d.priorStatementDescriptor.trim()||typeof d.newStatementDescriptor!=='string'||!d.newStatementDescriptor.trim()||normalizedPayee(d.priorStatementDescriptor)===normalizedPayee(d.newStatementDescriptor))return review('Invalid legacy line evidence');
-  const migrated=migratedLegacyLinePair(c,s,ledger),prior=migrated?.prior??d.priorTransaction,actual=s.transactions.find(t=>t.id===prior?.id),src=s.accounts.find(x=>x.id===c.account),dst=s.accounts.find(x=>x.id===c.destination);
-  const isLine=x=>typeof x?.name==='string'&&x.name.startsWith('Línea de Crédito '),draw=isLine(src)&&!isLine(dst),payment=!isLine(src)&&isLine(dst);
-  if(!prior||typeof prior.id!=='string'||!prior.id||!actual||!isDeepStrictEqual(actual,prior)||!validDate(prior.date)||Math.abs(Date.parse(prior.date)-Date.parse(d.priorStatementDate))>86400000||prior.is_parent||prior.is_child||prior.parent_id||prior.tombstone||prior.schedule||prior.subtransactions?.length||typeof prior.notes!=='string'||!prior.notes.trim()||typeof prior.imported_id!=='string'||!prior.imported_id.startsWith('financisto-csv-')||(!draw&&!payment))return review('Conflicting legacy line match');
-  if(draw){if(prior.account!==c.destination||prior.amount!==-c.amount||prior.transfer_id||!prior.payee||!prior.category||d.priorCounterpart!==null)return review('Conflicting legacy deposit');}
-  if(payment){const other=migrated?.counterpart??d.priorCounterpart,live=s.transactions.find(t=>t.id===other?.id);if(prior.account!==c.account||prior.amount!==c.amount||prior.category||!other||!live||!isDeepStrictEqual(live,other)||other.account===c.destination||other.account===c.account||!active(other.account)||other.id===prior.id||other.amount!==-prior.amount||other.date!==prior.date||other.category||other.is_parent||other.is_child||other.parent_id||other.tombstone||prior.transfer_id!==other.id||other.transfer_id!==prior.id||prior.payee!==s.payees.find(x=>x.transfer_acct===other.account)?.id||other.payee!==s.payees.find(x=>x.transfer_acct===c.account)?.id)return review('Conflicting legacy card payment');}
+  const validation=validateDistinctLegacyLineMatch(c,s,ledger,active);if(validation.action==='review')return validation;
  }
  if(Object.hasOwn(c,'distinctIdenticalStatementRows')){
   const d=c.distinctIdenticalStatementRows,fields=['statementFileId','priorTransaction','rowCount','priorOrdinal','newOrdinal','evidence','accounting'],accountingFields=['previousBill','payments','operations','financeCharges','currentBill'];

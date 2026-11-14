@@ -152,7 +152,114 @@ if (baselineRoot && candidateRoot) {
       destination: 'destination', date: '2026-09-01', amount: -1200, status: 'registered',
       driveFileIds: ['statement123'], verifiedAt: '2026-09-02T00:00:00Z',
     } } };
+    const legacyLineFixture = (payment = false) => {
+      const line = 'line', bank = 'bank', card = 'card';
+      const prior = payment
+        ? { id: 'same-origin-legacy-prior', account: bank, date: '2026-09-01', amount: -1200, payee: 'pcard', category: null, imported_id: 'financisto-csv-prior', transfer_id: 'same-origin-legacy-counterpart', is_parent: false, is_child: false, notes: 'Card payment' }
+        : { id: 'same-origin-legacy-prior', account: bank, date: '2026-09-01', amount: 1200, payee: 'market', category: 'income', imported_id: 'financisto-csv-prior', transfer_id: null, is_parent: false, is_child: false, notes: 'Sale' };
+      const counterpart = payment
+        ? { id: 'same-origin-legacy-counterpart', account: card, date: prior.date, amount: 1200, payee: 'pbank', category: null, imported_id: 'financisto-csv-counterpart', transfer_id: prior.id, is_parent: false, is_child: false, notes: 'Card payment leg' }
+        : null;
+      const candidate = {
+        cashflow: true, type: 'transfer', currency: 'CLP', account: payment ? bank : line,
+        destination: payment ? line : bank, date: '2026-09-03', amount: -1200,
+        sourceId: payment ? 'bank:offline-legacy-payment' : 'bank:offline-legacy-draw', sourceIds: [],
+        driveFileIds: ['statement123'], evidence: 'Bank statement establishes line movement.',
+        counterpartyEvidence: 'Same statement confirms own-account line.', notes: 'Credit line',
+        distinctLegacyLineMatch: {
+          statementFileId: 'statement123', priorStatementDate: '2026-09-02', priorReceiptId: '17edb38d6c47943d',
+          priorStatementDescriptor: payment ? 'Card payment' : 'Third party deposit',
+          newStatementDescriptor: payment ? 'Line payment' : 'Line draw',
+          priorTransaction: structuredClone(prior), priorCounterpart: counterpart && structuredClone(counterpart),
+          evidence: 'Statement and separate receipt identify different bank rows.',
+        },
+      };
+      return {
+        candidate,
+        accounts: [
+          { id: line, name: 'Línea de Crédito BCH', closed: false, offbudget: false },
+          { id: bank, name: 'BCH Cta Cte', closed: false, offbudget: false },
+          ...(payment ? [{ id: card, name: 'BCH Crédito', closed: false, offbudget: false }] : []),
+        ],
+        payees: [
+          { id: 'pline', transfer_acct: line }, { id: 'pbank', transfer_acct: bank },
+          ...(payment ? [{ id: 'pcard', transfer_acct: card }] : [{ id: 'market', name: 'Binance' }]),
+        ],
+        transactions: [prior, ...(counterpart ? [counterpart] : [])],
+      };
+    };
+    const legacyDraw = legacyLineFixture();
+    const legacyPayment = legacyLineFixture(true);
+    const migratedLegacy = legacyLineFixture(true);
+    const oldPrior = structuredClone(migratedLegacy.candidate.distinctLegacyLineMatch.priorTransaction);
+    const oldCounterpart = structuredClone(migratedLegacy.candidate.distinctLegacyLineMatch.priorCounterpart);
+    migratedLegacy.accounts.push({ id: 'newcard', name: 'Main card', closed: false, offbudget: false });
+    migratedLegacy.payees.push({ id: 'pnewcard', transfer_acct: 'newcard' });
+    const newPrior = { ...oldPrior, payee: 'pnewcard' };
+    const newCounterpart = { ...oldCounterpart, account: 'newcard' };
+    migratedLegacy.transactions = [newPrior, newCounterpart,
+      { id: 'legacy-registered-origin', account: 'bank', date: migratedLegacy.candidate.date, amount: migratedLegacy.candidate.amount,
+        payee: 'pline', category: null, transfer_id: 'legacy-registered-destination', imported_id: migratedLegacy.candidate.sourceId,
+        notes: `Credit line\nhttps://drive.google.com/file/d/statement123/view\nsource=${migratedLegacy.candidate.sourceId}` },
+      { id: 'legacy-registered-destination', account: 'line', date: migratedLegacy.candidate.date, amount: 1200,
+        payee: 'pbank', category: null, transfer_id: 'legacy-registered-origin' },
+    ];
+    const migrationMapping = { sourceId: migratedLegacy.candidate.sourceId, oldPrior, oldCounterpart, newPrior, newCounterpart };
+    const migratedLegacyLedger = {
+      cashflows: { [migratedLegacy.candidate.sourceId]: {
+        status: 'registered', verifiedAt: '2026-09-04T00:00:00Z', backup: '/synthetic/legacy-backup',
+        id: 'legacy-registered-origin', counterpartId: 'legacy-registered-destination', type: 'transfer', currency: 'CLP',
+        account: migratedLegacy.candidate.account, destination: migratedLegacy.candidate.destination, date: migratedLegacy.candidate.date,
+        amount: migratedLegacy.candidate.amount, evidence: migratedLegacy.candidate.evidence,
+        counterpartyEvidence: migratedLegacy.candidate.counterpartyEvidence, sourceIds: migratedLegacy.candidate.sourceIds,
+        driveFileIds: migratedLegacy.candidate.driveFileIds,
+        distinctLegacyLineMatch: structuredClone(migratedLegacy.candidate.distinctLegacyLineMatch),
+      } },
+      historicalAccountMigrations: { migration1: {
+        status: 'complete', backup: '/synthetic/migration-backup', verifiedAt: '2026-09-04T00:00:00Z',
+        sourceAccount: 'card', destinationAccount: 'newcard', legacyLineMappings: [migrationMapping],
+      } },
+    };
     const cases = [
+      { name: 'legacy-draw-plan', args: [['plan']], candidate: legacyDraw.candidate, accounts: legacyDraw.accounts,
+        payees: legacyDraw.payees, transactions: legacyDraw.transactions, expected: { action: 'create', phase: 'preview' } },
+      { name: 'legacy-draw-apply-retry', args: [['apply', '--run-id', 'lease', '--commit'], ['apply', '--run-id', 'lease', '--commit']],
+        candidate: legacyDraw.candidate, lease: true, accounts: legacyDraw.accounts, payees: legacyDraw.payees,
+        transactions: legacyDraw.transactions, expected: { action: 'create', phase: 'retry', auditStatus: 'registered' } },
+      { name: 'legacy-payment-plan', args: [['plan']], candidate: legacyPayment.candidate, accounts: legacyPayment.accounts,
+        payees: legacyPayment.payees, transactions: legacyPayment.transactions, expected: { action: 'create', phase: 'preview' } },
+      { name: 'legacy-payment-apply-retry', args: [['apply', '--run-id', 'lease', '--commit'], ['apply', '--run-id', 'lease', '--commit']],
+        candidate: legacyPayment.candidate, lease: true, accounts: legacyPayment.accounts, payees: legacyPayment.payees,
+        transactions: legacyPayment.transactions, expected: { action: 'create', phase: 'retry', auditStatus: 'registered' } },
+      { name: 'legacy-migrated-audit-retry', args: [['apply', '--run-id', 'lease', '--commit'], ['apply', '--run-id', 'lease', '--commit']],
+        candidate: migratedLegacy.candidate, lease: true, accounts: migratedLegacy.accounts, payees: migratedLegacy.payees,
+        transactions: migratedLegacy.transactions, ledger: migratedLegacyLedger, expected: { action: 'existing', phase: 'audit-retry' } },
+      { name: 'legacy-line-invalid', args: [['plan']], candidate: {
+        ...legacyDraw.candidate, distinctLegacyLineMatch: { ...legacyDraw.candidate.distinctLegacyLineMatch, priorReceiptId: 'bad' },
+      }, accounts: legacyDraw.accounts, payees: legacyDraw.payees, transactions: legacyDraw.transactions,
+        expected: { action: 'review', reason: 'Invalid legacy line evidence', phase: 'reject' } },
+      { name: 'legacy-line-match-conflict', args: [['plan']], candidate: legacyDraw.candidate, accounts: legacyDraw.accounts,
+        payees: legacyDraw.payees, transactions: [{ ...legacyDraw.transactions[0], amount: 1300 }],
+        expected: { action: 'review', reason: 'Conflicting legacy line match', phase: 'reject' } },
+      { name: 'legacy-line-deposit-conflict', args: [['plan']], candidate: {
+        ...legacyDraw.candidate, distinctLegacyLineMatch: {
+          ...legacyDraw.candidate.distinctLegacyLineMatch,
+          priorTransaction: { ...legacyDraw.candidate.distinctLegacyLineMatch.priorTransaction, transfer_id: 'unexpected' },
+        },
+      }, accounts: legacyDraw.accounts, payees: legacyDraw.payees,
+        transactions: [{ ...legacyDraw.transactions[0], transfer_id: 'unexpected' }],
+        expected: { action: 'review', reason: 'Conflicting legacy deposit', phase: 'reject' } },
+      { name: 'legacy-line-payment-conflict', args: [['plan']], candidate: {
+        ...legacyPayment.candidate, distinctLegacyLineMatch: {
+          ...legacyPayment.candidate.distinctLegacyLineMatch,
+          priorCounterpart: { ...legacyPayment.candidate.distinctLegacyLineMatch.priorCounterpart, transfer_id: 'unexpected' },
+        },
+      }, accounts: legacyPayment.accounts, payees: legacyPayment.payees,
+        transactions: [legacyPayment.transactions[0], { ...legacyPayment.transactions[1], transfer_id: 'unexpected' }],
+        expected: { action: 'review', reason: 'Conflicting legacy card payment', phase: 'reject' } },
+      { name: 'legacy-line-extra-match', args: [['plan']], candidate: legacyDraw.candidate, accounts: legacyDraw.accounts,
+        payees: legacyDraw.payees, transactions: [...legacyDraw.transactions, { id: 'extra', account: 'bank', date: '2026-09-02', amount: 1200 }],
+        expected: { action: 'review', reason: 'Legacy line evidence does not cover all matches', phase: 'reject' } },
       { name: 'preview', args: [['plan']], candidate, expected: { action: 'create', phase: 'preview' } },
       { name: 'same-origin-preview', args: [['plan']], candidate: sameOriginCandidate, accounts: sameOriginAccounts,
         payees: sameOriginPayees, transactions: sameOriginTransactions, expected: { action: 'create', phase: 'preview' } },
@@ -256,7 +363,17 @@ if (baselineRoot && candidateRoot) {
         else assert(actions.every(action => action === expected.action), `${scenario.name}: public action`);
         if (expected.reason) assert.equal(JSON.parse(after.results[0].stdout).reason, expected.reason);
         assert.equal(after.clientDirectories, 0, `${scenario.name}: client cleanup`);
-        if (expected.phase === 'preview' || expected.phase === 'reject') {
+        if (expected.phase === 'audit-retry') {
+          assert(after.events.every(event => event === 'shutdown'), `${scenario.name}: no API writes or backup`);
+          assert.deepEqual(after.budget.transactions, scenario.transactions ?? [], `${scenario.name}: financial state unchanged`);
+          assert.deepEqual(after.budget.payees, scenario.payees ?? [], `${scenario.name}: payees unchanged`);
+          const audit = after.state.cashflows[scenario.candidate.sourceId];
+          assert.equal(audit.status, 'registered', `${scenario.name}: registered audit status`);
+          assert.equal(audit.id, 'legacy-registered-origin', `${scenario.name}: registered transaction binding`);
+          assert.equal(audit.backup, '/synthetic/legacy-backup', `${scenario.name}: original backup retained`);
+          assert.deepEqual(audit.distinctLegacyLineMatch, scenario.candidate.distinctLegacyLineMatch, `${scenario.name}: historical evidence retained`);
+          assert.deepEqual(after.backups, {}, `${scenario.name}: no new backup artifact`);
+        } else if (expected.phase === 'preview' || expected.phase === 'reject') {
           assert(after.events.every(event => event === 'shutdown'), `${scenario.name}: no API writes or backup`);
           assert.deepEqual(after.budget.transactions, scenario.transactions ?? [], `${scenario.name}: financial state unchanged`);
           assert.deepEqual(after.budget.payees, scenario.payees ?? [], `${scenario.name}: payees unchanged`);
@@ -277,8 +394,8 @@ if (baselineRoot && candidateRoot) {
             assert.equal(origin.transfer_id, counterpart.id, `${scenario.name}: origin linked to counterpart`);
             assert.equal(counterpart.transfer_id, origin.id, `${scenario.name}: counterpart linked to origin`);
             assert.equal(counterpart.account, scenario.candidate.destination, `${scenario.name}: destination account`);
-            assert.equal(after.budget.balances.origin, -1200, `${scenario.name}: origin balance`);
-            assert.equal(after.budget.balances.destination, 1200, `${scenario.name}: destination balance`);
+            assert.equal(after.budget.balances[scenario.candidate.account], scenario.candidate.amount, `${scenario.name}: origin balance`);
+            assert.equal(after.budget.balances[scenario.candidate.destination], -scenario.candidate.amount, `${scenario.name}: destination balance`);
             assert.deepEqual(after.budget.transactions.filter(transaction => transaction.id?.startsWith('same-origin-')),
               scenario.transactions, `${scenario.name}: historical pair unchanged`);
             const priorSource = scenario.candidate.distinctSameOriginTransfer?.priorSource;
