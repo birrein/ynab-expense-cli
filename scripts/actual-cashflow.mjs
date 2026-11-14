@@ -2,6 +2,11 @@ import assert from 'node:assert/strict';
 import { isDeepStrictEqual } from 'node:util';
 import { classifyOwnedPostingDate } from './actual-transfer-posting-dates.mjs';
 import { normalizeCashflowPayee as normalizedPayee, validateCashflowCandidate } from './actual-runtime/domain/cashflow-classification-policy.ts';
+import {
+ validateDistinctGmailStatementExpense,
+ validateDistinctStatementRows,
+ validateDistinctStatementExpense,
+} from './actual-runtime/domain/cashflow-statement-evidence-policy.ts';
 const review=reason=>({action:'review',reason});
 const notes=c=>[c.notes,...(c.type==='expense'&&c.category==null?['Categoría pendiente: '+c.categoryReason]:[]),...c.sourceIds.map(x=>'https://mail.google.com/mail/u/0/#all/'+x),...(c.driveFileIds??[]).map(x=>'https://drive.google.com/file/d/'+x+'/view'),'source='+c.sourceId].filter(Boolean).join('\n');
 function migratedLegacyLinePair(c,s,ledger){
@@ -27,15 +32,7 @@ export function classifyCashflow(c,s,ledger={},readbackId=null){
  const validation=validateCashflowCandidate(c,s,ledger);if(!validation.ok)return validation.action;
  const {payeeAction,isActiveAccount:active}=validation;
  if(Object.hasOwn(c,'distinctGmailStatementExpense')){
-  const d=c.distinctGmailStatementExpense,fields=['statementFileId','priorTransaction','priorRecord','priorSourceId','priorStatementReference','newStatementReference','priorStatementDescriptor','newStatementDescriptor','evidence'];
-  const text=x=>typeof x==='string'&&x.trim().length>0, norm=x=>normalizedPayee(x).replace(/[^\p{L}\p{N}]+/gu,' ').trim().replace(/\s+/gu,' '),validDate=x=>typeof x==='string'&&/^\d{4}-\d\d-\d\d$/.test(x)&&Number.isFinite(Date.parse(x+'T00:00:00Z'))&&new Date(x+'T00:00:00Z').toISOString().slice(0,10)===x;
-  if(c.type!=='expense'||!validDate(c.date)||!d||typeof d!=='object'||Array.isArray(d)||Object.keys(d).length!==fields.length||fields.some(k=>!Object.hasOwn(d,k))||!(c.driveFileIds??[]).includes(d.statementFileId)||!c.sourceIds.length||!fields.slice(3).every(k=>text(d[k]))||!/^\d{6,}$/.test(d.priorStatementReference)||!/^\d{6,}$/.test(d.newStatementReference)||d.priorStatementReference===d.newStatementReference||norm(d.newStatementDescriptor)!==norm(c.payeeName)||norm(d.priorStatementDescriptor)===norm(d.newStatementDescriptor))return review('Invalid Gmail statement evidence');
-  const t=d.priorTransaction,r=d.priorRecord,live=s.transactions.find(x=>x.id===t?.id),payee=s.payees.find(x=>x.id===t?.payee&&!x.transfer_acct);
-  if(!t||!r||!live||!isDeepStrictEqual(t,live)||!validDate(t.date)||t.account!==c.account||t.amount!==c.amount||t.date===c.date||Math.abs(Date.parse(t.date+'T00:00:00Z')-Date.parse(c.date+'T00:00:00Z'))>4*86400000||t.transfer_id||t.is_parent||t.is_child||t.parent_id||t.tombstone||t.schedule||t.subtransactions?.length||t.imported_id!=='gmail:'+d.priorSourceId||!payee?.name||norm(payee.name)===norm(c.payeeName))return review('Conflicting Gmail statement prior transaction');
-  if(r.transactionId!==t.id||r.currency!==c.currency||r.account!==t.account||r.date!==t.date||r.amount!==t.amount||r.payee!==payee.name||(r.category??null)!==(t.category??null)||r.status!=='registered'||!r.verifiedAt||!r.backup||!Array.isArray(r.sourceIds)||!r.sourceIds.length||!r.sourceIds.includes(d.priorSourceId)||new Set(r.sourceIds).size!==r.sourceIds.length)return review('Unverified Gmail prior ledger');
-  for(const id of r.sourceIds){if(typeof id!=='string'||!/^[a-f0-9]{16}$/i.test(id)||c.sourceIds.includes(id)||!isDeepStrictEqual(ledger.records?.[id],r)||!String(t.notes??'').split('\n').includes('https://mail.google.com/mail/u/0/#all/'+id)||s.transactions.some(x=>x.id!==t.id&&(x.imported_id==='gmail:'+id||String(x.notes??'').includes('https://mail.google.com/mail/u/0/#all/'+id))))return review('Gmail prior source conflict');}
-  for(const id of c.sourceIds){if(ledger.records?.[id]||Object.entries(ledger.cashflows??{}).some(([key,v])=>key!==c.sourceId&&(v?.sourceIds??[]).includes(id))||s.transactions.some(x=>x.imported_id!==c.sourceId&&(x.imported_id==='gmail:'+id||String(x.notes??'').includes('https://mail.google.com/mail/u/0/#all/'+id))))return review('New Gmail source conflict');}
-  if(s.transactions.some(x=>x.imported_id!==c.sourceId&&String(x.notes??'').split('\n').includes('source='+c.sourceId)))return review('New bank source conflict');
+  const validation=validateDistinctGmailStatementExpense(c,s,ledger);if(validation.action==='review')return validation;
  }
  if(Object.hasOwn(c,'distinctSameOriginTransfer')){
   const d=c.distinctSameOriginTransfer,fields=['statementFileId','recipientFileId','priorOrigin','priorDestination','priorStatementDescriptor','newStatementDescriptor','evidence'];
@@ -140,22 +137,10 @@ export function classifyCashflow(c,s,ledger={},readbackId=null){
   if(!isDeepStrictEqual(conflicts,[...ids].sort()))return review('Statement income matches do not cover all conflicts');
  }
  if(Object.hasOwn(c,'distinctStatementRows')){
-  const d=c.distinctStatementRows,fields=['statementFileId','statementDescriptor','evidence','matches'];
-  if(c.type!=='expense'||!d||typeof d!=='object'||Array.isArray(d)||Object.keys(d).length!==fields.length||Object.keys(d).some(k=>!fields.includes(k))||typeof d.statementDescriptor!=='string'||!d.statementDescriptor.trim()||typeof d.evidence!=='string'||!d.evidence.trim()||!(c.driveFileIds??[]).includes(d.statementFileId)||!Array.isArray(d.matches)||!d.matches.length||!c.category)return review('Invalid distinct statement rows evidence');
-  const payee=s.payees.find(p=>p.name===c.payeeName&&!p.transfer_acct),ids=new Set(),dates=new Set();
-  if(!payee)return review('Distinct statement rows need an existing payee');
-  for(const row of d.matches){
-   if(!row||typeof row!=='object'||Array.isArray(row)||Object.keys(row).length!==2||!Object.hasOwn(row,'transaction')||!Object.hasOwn(row,'statementDate'))return review('Invalid distinct statement row');
-   const t=row.transaction,actual=s.transactions.find(x=>x.id===t?.id),dt=row.statementDate;
-   if(typeof dt!=='string'||!/^\d{4}-\d\d-\d\d$/.test(dt)||!Number.isFinite(Date.parse(dt))||new Date(dt+'T12:00:00Z').toISOString().slice(0,10)!==dt||dt===c.date||ids.has(t?.id)||dates.has(dt)||!actual||!isDeepStrictEqual(actual,t)||t.date!==dt||t.account!==c.account||t.amount!==c.amount||t.payee!==payee.id||t.category!==c.category||t.transfer_id||t.is_parent||t.is_child||t.parent_id||t.subtransactions?.length)return review('Conflicting distinct statement row');
-   ids.add(t.id);dates.add(dt);
-  }
+  const validation=validateDistinctStatementRows(c,s,ledger);if(validation.action==='review')return validation;
  }
  if(Object.hasOwn(c,'distinctStatementExpense')){
-  const d=c.distinctStatementExpense,allowed=['existingId','existingSourceId','statementFileId','evidence'];
-  if(c.type!=='expense'||!d||typeof d!=='object'||Array.isArray(d)||Object.keys(d).some(k=>!allowed.includes(k))||typeof d.existingId!=='string'||!d.existingId||typeof d.evidence!=='string'||!d.evidence.trim()||typeof d.existingSourceId!=='string'||!/^[a-f0-9]+$/.test(d.existingSourceId)||!c.sourceIds.length||c.sourceIds.includes(d.existingSourceId)||!(c.driveFileIds??[]).includes(d.statementFileId))return review('Invalid distinct statement expense evidence');
-  const prior=s.transactions.find(x=>x.id===d.existingId),priorPayee=s.payees.find(x=>x.id===prior?.payee);
-  if(!prior||prior.account!==c.account||prior.amount!==c.amount||prior.date===c.date||prior.transfer_id||prior.is_parent||prior.is_child||prior.parent_id||!priorPayee?.name||priorPayee.name.toLowerCase()===c.payeeName.toLowerCase()||!String(prior.notes??'').includes('https://mail.google.com/mail/u/0/#all/'+d.existingSourceId)||!String(prior.notes??'').includes('https://drive.google.com/file/d/'+d.statementFileId+'/view'))return review('Conflicting distinct statement expense');
+  const validation=validateDistinctStatementExpense(c,s,ledger);if(validation.action==='review')return validation;
  }
 
  if(Object.hasOwn(c,'distinctStatementTransfer')){

@@ -21,8 +21,79 @@ if (baselineRoot && candidateRoot) {
       sourceId: 'bank:offline-cashflow', sourceIds: [], driveFileIds: ['statement123'], evidence: 'Verified statement row',
       notes: 'Offline purchase', category: 'expense', payeeName: 'Offline merchant',
     };
+    const gmailPrior = {
+      id: 'gmail-prior', account: 'account', date: '2026-09-02', amount: -1200, payee: 'gmail-prior-payee',
+      category: 'expense', imported_id: 'gmail:abcdef0123456789',
+      notes: 'https://mail.google.com/mail/u/0/#all/abcdef0123456789',
+    };
+    const gmailRecord = {
+      transactionId: gmailPrior.id, currency: 'CLP', account: 'account', date: gmailPrior.date, amount: gmailPrior.amount,
+      payee: 'Prior Merchant', category: 'expense', sourceIds: ['abcdef0123456789'], status: 'registered',
+      verifiedAt: '2026-09-03T00:00:00Z', backup: '/synthetic/gmail-backup',
+    };
+    const gmailCandidate = {
+      ...candidate, sourceId: 'bank:offline-gmail', sourceIds: ['abcdef0123456791'], category: null,
+      categoryReason: 'Items unknown', payeeName: 'Gmail Merchant',
+      distinctGmailStatementExpense: {
+        statementFileId: 'statement123', priorTransaction: gmailPrior, priorRecord: gmailRecord,
+        priorSourceId: 'abcdef0123456789', priorStatementReference: '291202701708',
+        newStatementReference: '261211215024', priorStatementDescriptor: 'Prior Merchant',
+        newStatementDescriptor: 'Gmail Merchant', evidence: 'Separate bank and statement rows verified.',
+      },
+    };
+    const rowsPrior = {
+      id: 'rows-prior', account: 'account', date: '2026-09-02', amount: -1200,
+      payee: 'rows-payee', category: 'expense',
+    };
+    const rowsCandidate = {
+      ...candidate, sourceId: 'bank:offline-rows', payeeName: 'Rows Merchant',
+      distinctStatementRows: {
+        statementFileId: 'statement123', statementDescriptor: 'Statement row descriptor',
+        evidence: 'Different dated rows verified.',
+        matches: [{ statementDate: rowsPrior.date, transaction: rowsPrior }],
+      },
+    };
+    const expensePrior = {
+      id: 'expense-prior', account: 'account', date: '2026-09-02', amount: -1200,
+      payee: 'expense-prior-payee',
+      notes: 'https://mail.google.com/mail/u/0/#all/abcdef0123456789\nhttps://drive.google.com/file/d/statement123/view',
+    };
+    const expenseCandidate = {
+      ...candidate, sourceId: 'bank:offline-distinct-expense', sourceIds: ['abcdef0123456791'], payeeName: 'Expense Merchant',
+      distinctStatementExpense: {
+        existingId: expensePrior.id, existingSourceId: 'abcdef0123456789', statementFileId: 'statement123',
+        evidence: 'Different statement merchant and receipt verified.',
+      },
+    };
     const cases = [
-      { name: 'preview', args: [['plan']], candidate },
+      { name: 'preview', args: [['plan']], candidate, expected: { action: 'create', phase: 'preview' } },
+      { name: 'gmail-preview', args: [['plan']], candidate: gmailCandidate, transactions: [gmailPrior],
+        payees: [{ id: 'gmail-prior-payee', name: 'Prior Merchant' }], ledger: { records: { 'abcdef0123456789': gmailRecord } },
+        expected: { action: 'create', phase: 'preview' } },
+      { name: 'gmail-apply-retry', args: [['apply', '--run-id', 'lease', '--commit'], ['apply', '--run-id', 'lease', '--commit']],
+        candidate: gmailCandidate, lease: true, transactions: [gmailPrior], payees: [{ id: 'gmail-prior-payee', name: 'Prior Merchant' }],
+        ledger: { records: { 'abcdef0123456789': gmailRecord } }, expected: { action: 'create', phase: 'retry', auditStatus: 'review' } },
+      { name: 'gmail-source-conflict', args: [['plan']], candidate: { ...gmailCandidate, sourceIds: ['abcdef0123456789'] },
+        transactions: [gmailPrior], payees: [{ id: 'gmail-prior-payee', name: 'Prior Merchant' }],
+        ledger: { records: { 'abcdef0123456789': gmailRecord } },
+        expected: { action: 'review', reason: 'Gmail prior source conflict', phase: 'reject' } },
+      { name: 'rows-apply-retry', args: [['apply', '--run-id', 'lease', '--commit'], ['apply', '--run-id', 'lease', '--commit']],
+        candidate: rowsCandidate, lease: true, transactions: [rowsPrior], payees: [{ id: 'rows-payee', name: 'Rows Merchant' }],
+        expected: { action: 'create', phase: 'retry', auditStatus: 'registered' } },
+      { name: 'rows-stale', args: [['plan']], candidate: rowsCandidate,
+        transactions: [{ ...rowsPrior, date: '2026-09-03' }], payees: [{ id: 'rows-payee', name: 'Rows Merchant' }],
+        expected: { action: 'review', reason: 'Conflicting distinct statement row', phase: 'reject' } },
+      { name: 'expense-apply-retry', args: [['apply', '--run-id', 'lease', '--commit'], ['apply', '--run-id', 'lease', '--commit']],
+        candidate: expenseCandidate, lease: true, transactions: [expensePrior],
+        payees: [{ id: 'expense-prior-payee', name: 'Prior Merchant' }], expected: { action: 'create', phase: 'retry', auditStatus: 'registered' } },
+      { name: 'expense-stale', args: [['plan']], candidate: expenseCandidate,
+        transactions: [{ ...expensePrior, id: 'replaced-prior', notes: 'stale evidence' }],
+        payees: [{ id: 'expense-prior-payee', name: 'Prior Merchant' }],
+        expected: { action: 'review', reason: 'Conflicting distinct statement expense', phase: 'reject' } },
+      { name: 'expense-source-conflict', args: [['plan']],
+        candidate: { ...expenseCandidate, sourceIds: ['abcdef0123456789'] }, transactions: [expensePrior],
+        payees: [{ id: 'expense-prior-payee', name: 'Prior Merchant' }],
+        expected: { action: 'review', reason: 'Invalid distinct statement expense evidence', phase: 'reject' } },
       { name: 'commit-retry', args: [['apply', '--run-id', 'lease', '--commit'], ['apply', '--run-id', 'lease', '--commit']], candidate, lease: true },
       { name: 'rejection', args: [['plan']], candidate: { ...candidate, amount: 1200 } },
       { name: 'candidate-precedence', args: [['plan']], candidate: { ...candidate, type: '', unexpected: true } },
@@ -43,6 +114,33 @@ if (baselineRoot && candidateRoot) {
       assert.deepEqual(normalize(after.events, after.dailyRoot), normalize(before.events, before.dailyRoot), `${scenario.name}: API writes and ordering`);
       assert.deepEqual(normalize(after.backups, after.dailyRoot), normalize(before.backups, before.dailyRoot), `${scenario.name}: backup artifacts`);
       assert.equal(after.clientDirectories, before.clientDirectories, `${scenario.name}: temporary client cleanup`);
+      if (scenario.expected) {
+        const expected = scenario.expected;
+        assert(after.results.every(result => result.status === 0), `${scenario.name}: public exit status`);
+        assert(after.results.every(result => result.stderr === ''), `${scenario.name}: exact empty stderr`);
+        const actions = after.results.map(result => JSON.parse(result.stdout).action);
+        if (expected.phase === 'retry') assert.deepEqual(actions, ['create', 'existing'], `${scenario.name}: public actions`);
+        else assert(actions.every(action => action === expected.action), `${scenario.name}: public action`);
+        if (expected.reason) assert.equal(JSON.parse(after.results[0].stdout).reason, expected.reason);
+        assert.equal(after.clientDirectories, 0, `${scenario.name}: client cleanup`);
+        if (expected.phase === 'preview' || expected.phase === 'reject') {
+          assert(after.events.every(event => event === 'shutdown'), `${scenario.name}: no API writes or backup`);
+          assert.deepEqual(after.budget.transactions, scenario.transactions ?? [], `${scenario.name}: financial state unchanged`);
+          assert.deepEqual(after.budget.payees, scenario.payees ?? [], `${scenario.name}: payees unchanged`);
+          assert.equal(after.state.cashflows, undefined, `${scenario.name}: no audit mutation`);
+          assert.deepEqual(after.backups, {}, `${scenario.name}: no backup artifact`);
+        } else {
+          assert.deepEqual(after.results.map(result => JSON.parse(result.stdout).action), ['create', 'existing']);
+          assert.equal(after.events.filter(event => event === 'transaction').length, 1, `${scenario.name}: one posting`);
+          assert.equal(after.events.filter(event => event === 'backup').length, 1, `${scenario.name}: one backup`);
+          assert.equal(after.budget.transactions.length, (scenario.transactions ?? []).length + 1, `${scenario.name}: one financial write`);
+          assert.equal(after.state.cashflows[scenario.candidate.sourceId].status, expected.auditStatus, `${scenario.name}: audit status`);
+          assert(Object.keys(after.backups).length > 0, `${scenario.name}: backup retained`);
+          if (scenario.candidate.payeeName === 'Gmail Merchant' || scenario.candidate.payeeName === 'Expense Merchant') {
+            assert.equal(after.events.filter(event => event === 'payee').length, 1, `${scenario.name}: payee created once`);
+          }
+        }
+      }
       if (scenario.name === 'preview') {
         assert.equal(after.results[0].status, 0);
         assert.equal(JSON.parse(after.results[0].stdout).action, 'create');
@@ -93,7 +191,7 @@ if (baselineRoot && candidateRoot) {
         assert(after.events.includes('backup'));
         assert(!after.events.includes('payee') && !after.events.includes('transaction'));
         assert.equal(after.state.cashflows, undefined);
-      } else {
+      } else if (scenario.name === 'readback-drift') {
         assert.equal(after.results[0].status, 1);
         assert.match(after.results[0].stderr, /Unrelated categories changed/);
         assert(after.events.includes('transaction'));
@@ -128,11 +226,15 @@ async function prepareTree(sourceRoot, destination) {
 async function runScenario(tree, root, scenario) {
   const dailyRoot = join(root, 'daily');
   await mkdir(dailyRoot, { recursive: true });
-  const state = { ...scenario.state, ...(scenario.lease ? { activeRun: { id: 'lease' } } : {}) };
+  const state = {
+    ...scenario.state,
+    ...(scenario.ledger ?? {}),
+    ...(scenario.lease ? { activeRun: { id: 'lease' } } : {}),
+  };
   const budget = {
     accounts: [{ id: 'account', closed: false, offbudget: false }],
-    categories: [{ id: 'expense', is_income: false, hidden: false }], payees: scenario.payees ?? [], transactions: [],
-    rules: [], schedules: [], balances: { account: 0 },
+    categories: [{ id: 'expense', is_income: false, hidden: false }], payees: scenario.payees ?? [],
+    transactions: scenario.transactions ?? [], rules: [], schedules: [], balances: { account: scenario.balances ?? 0 },
   };
   const statePath = join(dailyRoot, 'state.json'), budgetPath = join(root, 'budget.json'), eventsPath = join(root, 'events.json');
   const candidatePath = join(root, 'candidate.json');
