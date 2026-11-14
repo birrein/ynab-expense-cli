@@ -258,16 +258,8 @@ test('waits for activeRun in state.json or write.lock to clear before backing up
     }));
     await mkdir(join(env.dailyDir, 'write.lock'));
 
-    // Spawn a background timer that clears write.lock and activeRun after 150ms
-    const timer = setTimeout(async () => {
-      await rm(join(env.dailyDir, 'write.lock'), { recursive: true, force: true });
-      await writeFile(join(env.dailyDir, 'state.json'), JSON.stringify({
-        version: 1,
-        dailyThrough: '2026-10-21',
-        activeRun: null,
-      }));
-    }, 150);
-
+    // Keep the lock until the child has spawned, then let it observe several polls before release.
+    let timer;
     const childResult = await new Promise((resolve, reject) => {
       const proc = spawn(process.execPath, [scriptPath, '--commit', '--date', '2026-10-22'], {
         env: {
@@ -282,6 +274,16 @@ test('waits for activeRun in state.json or write.lock to clear before backing up
         },
       });
       let stdout = '', stderr = '';
+      proc.once('spawn', () => {
+        timer = setTimeout(async () => {
+          await rm(join(env.dailyDir, 'write.lock'), { recursive: true, force: true });
+          await writeFile(join(env.dailyDir, 'state.json'), JSON.stringify({
+            version: 1,
+            dailyThrough: '2026-10-21',
+            activeRun: null,
+          }));
+        }, 300);
+      });
       proc.stdout.on('data', d => { stdout += d; });
       proc.stderr.on('data', d => { stderr += d; });
       proc.on('error', reject);

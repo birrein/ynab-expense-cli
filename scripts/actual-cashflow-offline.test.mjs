@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
+import * as os from 'node:os';
 import { join, relative } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
@@ -10,7 +10,7 @@ const candidateRoot = process.env.CASHFLOW_CANDIDATE_ROOT;
 
 if (baselineRoot && candidateRoot) {
   test('offline cashflow CLI preserves streams and state/write/audit effects against an isolated baseline', async t => {
-    const scratch = await mkdtemp(join(tmpdir(), 'actual-cashflow-cli-diff-'));
+    const scratch = await mkdtemp(join(await realpath(os.tmpdir()), 'actual-cashflow-cli-diff-'));
     t.after(() => rm(scratch, { recursive: true, force: true }));
     const roots = {
       baseline: await prepareTree(baselineRoot, join(scratch, 'baseline')),
@@ -65,8 +65,70 @@ if (baselineRoot && candidateRoot) {
         evidence: 'Different statement merchant and receipt verified.',
       },
     };
+    const sameOriginCandidate = {
+      cashflow: true, type: 'transfer', currency: 'CLP', account: 'origin', destination: 'destination',
+      date: '2026-09-03', amount: -1200, sourceId: 'bank:offline-same-origin', sourceIds: [],
+      driveFileIds: ['statement123', 'recipient123'], evidence: 'Verified transfer origin',
+      counterpartyEvidence: 'Verified recipient account', notes: 'Own transfer',
+      distinctSameOriginTransfer: {
+        statementFileId: 'statement123', recipientFileId: 'recipient123',
+        priorOrigin: {
+          id: 'same-origin-prior', account: 'origin', date: '2026-09-01', amount: -1200,
+          payee: 'to-other', category: null, transfer_id: 'same-origin-leg', imported_id: null, notes: null,
+        },
+        priorDestination: {
+          id: 'same-origin-leg', account: 'other', date: '2026-09-01', amount: 1200,
+          payee: 'to-origin', category: null, transfer_id: 'same-origin-prior', imported_id: null, notes: null,
+        },
+        priorStatementDescriptor: 'MACH Webpay', newStatementDescriptor: 'Mercado Pago',
+        evidence: 'Two separate rows verified against the recipient report.',
+      },
+    };
+    const sameOriginAccounts = [
+      { id: 'origin', closed: false, offbudget: false },
+      { id: 'destination', closed: false, offbudget: false },
+      { id: 'other', closed: false, offbudget: false },
+    ];
+    const sameOriginPayees = [
+      { id: 'to-origin', transfer_acct: 'origin' },
+      { id: 'to-destination', transfer_acct: 'destination' },
+      { id: 'to-other', transfer_acct: 'other' },
+    ];
+    const sameOriginTransactions = [
+      sameOriginCandidate.distinctSameOriginTransfer.priorOrigin,
+      sameOriginCandidate.distinctSameOriginTransfer.priorDestination,
+    ];
+    const registeredPriorSource = 'bank:offline-prior';
+    const registeredSameOriginCandidate = structuredClone(sameOriginCandidate);
+    registeredSameOriginCandidate.sourceId = 'bank:offline-same-origin-registered';
+    for (const transaction of [
+      registeredSameOriginCandidate.distinctSameOriginTransfer.priorOrigin,
+      registeredSameOriginCandidate.distinctSameOriginTransfer.priorDestination,
+    ]) transaction.notes = `Prior transfer\nhttps://mail.google.com/mail/u/0/#all/def\nsource=${registeredPriorSource}`;
+    registeredSameOriginCandidate.distinctSameOriginTransfer.priorOrigin.imported_id = registeredPriorSource;
+    registeredSameOriginCandidate.distinctSameOriginTransfer.priorSource = registeredPriorSource;
+    const registeredPriorLedger = { cashflows: { [registeredPriorSource]: {
+      type: 'transfer', id: 'same-origin-prior', counterpartId: 'same-origin-leg', currency: 'CLP',
+      account: 'origin', destination: 'other', date: '2026-09-01', amount: -1200, status: 'registered',
+      backup: '/synthetic/prior-backup', verifiedAt: '2026-09-02T00:00:00Z', sourceIds: ['def'], driveFileIds: [],
+    } } };
     const cases = [
       { name: 'preview', args: [['plan']], candidate, expected: { action: 'create', phase: 'preview' } },
+      { name: 'same-origin-preview', args: [['plan']], candidate: sameOriginCandidate, accounts: sameOriginAccounts,
+        payees: sameOriginPayees, transactions: sameOriginTransactions, expected: { action: 'create', phase: 'preview' } },
+      { name: 'same-origin-reject', args: [['plan']], candidate: {
+        ...sameOriginCandidate,
+        distinctSameOriginTransfer: { ...sameOriginCandidate.distinctSameOriginTransfer, priorOrigin: { ...sameOriginCandidate.distinctSameOriginTransfer.priorOrigin, amount: -1300 } },
+      }, accounts: sameOriginAccounts, payees: sameOriginPayees, transactions: sameOriginTransactions,
+        expected: { action: 'review', reason: 'Conflicting same-origin historical transfer', phase: 'reject' } },
+      { name: 'same-origin-apply-retry', args: [['apply', '--run-id', 'lease', '--commit'], ['apply', '--run-id', 'lease', '--commit']],
+        candidate: sameOriginCandidate, lease: true, accounts: sameOriginAccounts, payees: sameOriginPayees,
+        transactions: sameOriginTransactions, expected: { action: 'create', phase: 'retry', auditStatus: 'registered' } },
+      { name: 'same-origin-registered-prior-apply-retry', args: [['apply', '--run-id', 'lease', '--commit'], ['apply', '--run-id', 'lease', '--commit']],
+        candidate: registeredSameOriginCandidate, lease: true, accounts: sameOriginAccounts, payees: sameOriginPayees,
+        transactions: [registeredSameOriginCandidate.distinctSameOriginTransfer.priorOrigin,
+          registeredSameOriginCandidate.distinctSameOriginTransfer.priorDestination], ledger: registeredPriorLedger,
+        expected: { action: 'create', phase: 'retry', auditStatus: 'registered' } },
       { name: 'gmail-preview', args: [['plan']], candidate: gmailCandidate, transactions: [gmailPrior],
         payees: [{ id: 'gmail-prior-payee', name: 'Prior Merchant' }], ledger: { records: { 'abcdef0123456789': gmailRecord } },
         expected: { action: 'create', phase: 'preview' } },
@@ -116,7 +178,7 @@ if (baselineRoot && candidateRoot) {
       assert.equal(after.clientDirectories, before.clientDirectories, `${scenario.name}: temporary client cleanup`);
       if (scenario.expected) {
         const expected = scenario.expected;
-        assert(after.results.every(result => result.status === 0), `${scenario.name}: public exit status`);
+        assert(after.results.every(result => result.status === 0), `${scenario.name}: public exit status ${JSON.stringify(after.results)}`);
         assert(after.results.every(result => result.stderr === ''), `${scenario.name}: exact empty stderr`);
         const actions = after.results.map(result => JSON.parse(result.stdout).action);
         if (expected.phase === 'retry') assert.deepEqual(actions, ['create', 'existing'], `${scenario.name}: public actions`);
@@ -133,9 +195,23 @@ if (baselineRoot && candidateRoot) {
           assert.deepEqual(after.results.map(result => JSON.parse(result.stdout).action), ['create', 'existing']);
           assert.equal(after.events.filter(event => event === 'transaction').length, 1, `${scenario.name}: one posting`);
           assert.equal(after.events.filter(event => event === 'backup').length, 1, `${scenario.name}: one backup`);
-          assert.equal(after.budget.transactions.length, (scenario.transactions ?? []).length + 1, `${scenario.name}: one financial write`);
+          assert.equal(after.budget.transactions.length, (scenario.transactions ?? []).length + (scenario.candidate.type === 'transfer' ? 2 : 1), `${scenario.name}: financial write count`);
           assert.equal(after.state.cashflows[scenario.candidate.sourceId].status, expected.auditStatus, `${scenario.name}: audit status`);
           assert(Object.keys(after.backups).length > 0, `${scenario.name}: backup retained`);
+          if (scenario.candidate.type === 'transfer') {
+            const origin = after.budget.transactions.find(transaction => transaction.imported_id === scenario.candidate.sourceId);
+            const counterpart = after.budget.transactions.find(transaction => transaction.transfer_id === origin?.id);
+            assert(origin && counterpart, `${scenario.name}: linked transfer legs`);
+            assert.equal(origin.transfer_id, counterpart.id, `${scenario.name}: origin linked to counterpart`);
+            assert.equal(counterpart.transfer_id, origin.id, `${scenario.name}: counterpart linked to origin`);
+            assert.equal(counterpart.account, scenario.candidate.destination, `${scenario.name}: destination account`);
+            assert.equal(after.budget.balances.origin, -1200, `${scenario.name}: origin balance`);
+            assert.equal(after.budget.balances.destination, 1200, `${scenario.name}: destination balance`);
+            assert.deepEqual(after.budget.transactions.filter(transaction => transaction.id?.startsWith('same-origin-')),
+              scenario.transactions, `${scenario.name}: historical pair unchanged`);
+            const priorSource = scenario.candidate.distinctSameOriginTransfer?.priorSource;
+            if (priorSource) assert.deepEqual(after.state.cashflows[priorSource], scenario.ledger.cashflows[priorSource], `${scenario.name}: prior audit unchanged`);
+          }
           if (scenario.candidate.payeeName === 'Gmail Merchant' || scenario.candidate.payeeName === 'Expense Merchant') {
             assert.equal(after.events.filter(event => event === 'payee').length, 1, `${scenario.name}: payee created once`);
           }
@@ -232,9 +308,10 @@ async function runScenario(tree, root, scenario) {
     ...(scenario.lease ? { activeRun: { id: 'lease' } } : {}),
   };
   const budget = {
-    accounts: [{ id: 'account', closed: false, offbudget: false }],
+    accounts: scenario.accounts ?? [{ id: 'account', closed: false, offbudget: false }],
     categories: [{ id: 'expense', is_income: false, hidden: false }], payees: scenario.payees ?? [],
-    transactions: scenario.transactions ?? [], rules: [], schedules: [], balances: { account: scenario.balances ?? 0 },
+    transactions: scenario.transactions ?? [], rules: [], schedules: [],
+    balances: Object.fromEntries((scenario.accounts ?? [{ id: 'account' }]).map(account => [account.id, scenario.balances ?? 0])),
   };
   const statePath = join(dailyRoot, 'state.json'), budgetPath = join(root, 'budget.json'), eventsPath = join(root, 'events.json');
   const candidatePath = join(root, 'candidate.json');
@@ -306,8 +383,12 @@ export async function exportBudget() {
  return Buffer.from('synthetic offline budget');
 }
 export async function createPayee({name}) { await event('payee'); const b=await load(); b.payees.push({id:'created-payee',name}); await save(b); return 'created-payee'; }
-export async function addTransactions(account, rows) {
- await event('transaction'); const b=await load(); for(const row of rows){b.transactions.push({id:'created-transaction',account,...row});b.balances[account]+=row.amount;}
+export async function addTransactions(account, rows, options) {
+ await event('transaction'); const b=await load(); for(const row of rows){
+  const id='created-transaction',transferPayee=b.payees.find(payee=>payee.id===row.payee),destination=options?.runTransfers?transferPayee?.transfer_acct:null;
+  if(destination){const counterpartId='created-counterpart',counterpartPayee=b.payees.find(payee=>payee.transfer_acct===account);b.transactions.push({id,account,...row,transfer_id:counterpartId},{id:counterpartId,account:destination,date:row.date,amount:-row.amount,payee:counterpartPayee?.id,category:null,transfer_id:id});b.balances[account]+=row.amount;b.balances[destination]-=row.amount;}
+  else{b.transactions.push({id,account,...row});b.balances[account]+=row.amount;}
+ }
  if(process.env.ACTUAL_OFFLINE_MODE==='readback-drift'){b.categories.push({id:'adverse'});}
  await save(b);
 }

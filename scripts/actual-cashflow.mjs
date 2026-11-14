@@ -7,6 +7,7 @@ import {
  validateDistinctStatementRows,
  validateDistinctStatementExpense,
 } from './actual-runtime/domain/cashflow-statement-evidence-policy.ts';
+import { validateDistinctSameOriginTransfer } from './actual-runtime/domain/cashflow-same-origin-transfer-policy.ts';
 const review=reason=>({action:'review',reason});
 const notes=c=>[c.notes,...(c.type==='expense'&&c.category==null?['Categoría pendiente: '+c.categoryReason]:[]),...c.sourceIds.map(x=>'https://mail.google.com/mail/u/0/#all/'+x),...(c.driveFileIds??[]).map(x=>'https://drive.google.com/file/d/'+x+'/view'),'source='+c.sourceId].filter(Boolean).join('\n');
 function migratedLegacyLinePair(c,s,ledger){
@@ -35,15 +36,7 @@ export function classifyCashflow(c,s,ledger={},readbackId=null){
   const validation=validateDistinctGmailStatementExpense(c,s,ledger);if(validation.action==='review')return validation;
  }
  if(Object.hasOwn(c,'distinctSameOriginTransfer')){
-  const d=c.distinctSameOriginTransfer,fields=['statementFileId','recipientFileId','priorOrigin','priorDestination','priorStatementDescriptor','newStatementDescriptor','evidence'];
-  if(c.type!=='transfer'||!d||typeof d!=='object'||Array.isArray(d)||fields.some(k=>!Object.hasOwn(d,k))||Object.keys(d).some(k=>![...fields,'priorSource'].includes(k))||!(c.driveFileIds??[]).includes(d.statementFileId)||!(c.driveFileIds??[]).includes(d.recipientFileId)||d.statementFileId===d.recipientFileId||typeof d.evidence!=='string'||!d.evidence.trim()||typeof d.priorStatementDescriptor!=='string'||!d.priorStatementDescriptor.trim()||typeof d.newStatementDescriptor!=='string'||!d.newStatementDescriptor.trim()||normalizedPayee(d.priorStatementDescriptor)===normalizedPayee(d.newStatementDescriptor))return review('Invalid same-origin transfer evidence');
-  const prior=d.priorOrigin,leg=d.priorDestination,live=s.transactions.find(x=>x.id===prior?.id),liveLeg=s.transactions.find(x=>x.id===leg?.id);
-  const validDate=x=>typeof x==='string'&&/^\d{4}-\d\d-\d\d$/.test(x)&&Number.isFinite(Date.parse(x))&&new Date(x+'T12:00:00Z').toISOString().slice(0,10)===x;
-  if(!prior||!leg||!live||!liveLeg||!isDeepStrictEqual(prior,live)||!isDeepStrictEqual(leg,liveLeg)||prior.id===leg.id||prior.account!==c.account||leg.account===c.account||leg.account===c.destination||!active(leg.account)||!validDate(c.date)||!validDate(prior.date)||Math.abs(Date.parse(prior.date)-Date.parse(c.date))>4*86400000||leg.date!==prior.date||prior.amount!==c.amount||leg.amount!==-c.amount||prior.transfer_id!==leg.id||leg.transfer_id!==prior.id||prior.category||leg.category||prior.is_parent||prior.is_child||leg.is_parent||leg.is_child||prior.parent_id||leg.parent_id||prior.subtransactions?.length||leg.subtransactions?.length||prior.tombstone||leg.tombstone||s.payees.filter(x=>x.transfer_acct===leg.account).length!==1||s.payees.filter(x=>x.transfer_acct===c.account).length!==1||prior.payee!==s.payees.find(x=>x.transfer_acct===leg.account)?.id||leg.payee!==s.payees.find(x=>x.transfer_acct===c.account)?.id)return review('Conflicting same-origin historical transfer');
-  if(Object.hasOwn(d,'priorSource')){
-   const src=ledger.cashflows?.[d.priorSource],sourceLine='source='+d.priorSource;
-   if(typeof d.priorSource!=='string'||!/^bank:[A-Za-z0-9:_-]+$/.test(d.priorSource)||d.priorSource===c.sourceId||prior.imported_id!==d.priorSource||leg.imported_id||prior.schedule||leg.schedule||!src||src.type!=='transfer'||src.id!==prior.id||src.counterpartId!==leg.id||src.currency!==c.currency||src.account!==c.account||src.destination!==leg.account||src.date!==prior.date||src.amount!==c.amount||src.status!=='registered'||!src.verifiedAt||!src.backup||!Array.isArray(src.sourceIds)||!src.sourceIds.length||new Set(src.sourceIds).size!==src.sourceIds.length||src.sourceIds.some(id=>typeof id!=='string'||!/^[a-f0-9]+$/.test(id)||c.sourceIds.includes(id))||!String(prior.notes??'').split('\n').includes(sourceLine)||!String(leg.notes??'').split('\n').includes(sourceLine)||src.sourceIds.some(id=>![prior,leg].every(t=>String(t.notes??'').split('\n').includes('https://mail.google.com/mail/u/0/#all/'+id))))return review('Unverified same-origin prior transfer');
-  }else if(prior.imported_id||leg.imported_id||prior.notes||leg.notes)return review('Conflicting same-origin historical transfer');
+  const validation=validateDistinctSameOriginTransfer(c,s,ledger,active);if(validation.action==='review')return validation;
  }
  if(Object.hasOwn(c,'distinctVerifiedLinePayment')){
   const d=c.distinctVerifiedLinePayment,fields=['statementFileId','priorSource','priorOrigin','priorDestination','priorStatementDescriptor','newStatementDescriptor','evidence'];
