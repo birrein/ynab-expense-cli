@@ -459,13 +459,21 @@ async function removeFinancial(c,commit){
   return {action:'delete',label:'Actual/Ignore',id:c.transactionId,verified:true,backup:dir};
  }finally{await api.shutdown();}
 }
+async function removeCandidate(c,commit){
+ if(commit){
+  const l=await requireRun(),m=await import('./actual-statement-fx-expense.mjs');assertNoPendingCrossCurrencyDebt(l);assert(!Object.values(l.uberSplitDuplicates??{}).some(x=>x?.status==='pending'),'Pending Uber split retirement requires investigation');assert(!m.hasPendingFxExpenseMigration(l),'Pending FX expense migration requires investigation');assert(!m.migrationSourceConflict(c,l),'Source belongs to completed cross-budget expense migration');if(Object.keys(l.mixedUberCashSplits??{}).length)assert(!(await import('./actual-uber-mixed-split.mjs')).hasPendingMixedSplit(l),'Pending mixed Uber Cash split requires investigation');assert(!(await import('./actual-uber-mixed-component.mjs')).hasPendingMixedComponent(l),'Pending mixed Uber Cash component requires investigation');assert(!Object.values(l.crossAccountRefundOverlaps??{}).some(x=>x?.status==='pending'),'Pending cross-account refund overlap requires investigation');assert(!Object.values(l.providerRideDedups??{}).some(x=>x?.status==='pending'),'Pending provider ride retirement requires investigation');assert(!Object.values(l.uberCashReconstructions??{}).some(x=>x?.status==='pending'),'Pending Uber Cash reconstruction requires investigation');assert(!(await import('./actual-partial-account-migration.mjs')).hasPendingPartialMigration(l),'Pending historical account migration requires investigation');return removeFinancial(c,true);
+ }
+ if((await import('./actual-statement-fx-expense.mjs')).migrationSourceConflict(c,await state()))return {action:'review',reason:'Source or transaction belongs to completed cross-budget expense migration'};
+ return removeFinancial(c,false);
+}
 function withArgs(handler){return async suppliedArgs=>{args=[...suppliedArgs];return handler();};}
+async function withSuppliedArgs(suppliedArgs,operation){args=[...suppliedArgs];return operation();}
+export const financialCommandOperations={
+ plan:(suppliedArgs,candidate)=>withSuppliedArgs(suppliedArgs,()=>financial(candidate,false)),
+ apply:(suppliedArgs,candidate)=>withSuppliedArgs(suppliedArgs,()=>financial(candidate,true)),
+ remove:(suppliedArgs,candidate,commit)=>withSuppliedArgs(suppliedArgs,()=>removeCandidate(candidate,commit)),
+};
 export const commandHandlers={
- plan:withArgs(async()=>{const c=await readJSON(option('--file'));return financial(c,false);}),
- apply:withArgs(async()=>{const c=await readJSON(option('--file'));assert(args.includes('--commit'),'--commit required');return locked(()=>financial(c,true));}),
- remove:withArgs(async()=>{
-  const c=await readJSON(option('--file'));if(args.includes('--commit')){assert(option('--run-id'),'--run-id required');return locked(async()=>{const l=await requireRun(),m=await import('./actual-statement-fx-expense.mjs');assertNoPendingCrossCurrencyDebt(l);assert(!Object.values(l.uberSplitDuplicates??{}).some(x=>x?.status==='pending'),'Pending Uber split retirement requires investigation');assert(!m.hasPendingFxExpenseMigration(l),'Pending FX expense migration requires investigation');assert(!m.migrationSourceConflict(c,l),'Source belongs to completed cross-budget expense migration');if(Object.keys(l.mixedUberCashSplits??{}).length)assert(!(await import('./actual-uber-mixed-split.mjs')).hasPendingMixedSplit(l),'Pending mixed Uber Cash split requires investigation');assert(!(await import('./actual-uber-mixed-component.mjs')).hasPendingMixedComponent(l),'Pending mixed Uber Cash component requires investigation');assert(!Object.values(l.crossAccountRefundOverlaps??{}).some(x=>x?.status==='pending'),'Pending cross-account refund overlap requires investigation');assert(!Object.values(l.providerRideDedups??{}).some(x=>x?.status==='pending'),'Pending provider ride retirement requires investigation');assert(!Object.values(l.uberCashReconstructions??{}).some(x=>x?.status==='pending'),'Pending Uber Cash reconstruction requires investigation');assert(!(await import('./actual-partial-account-migration.mjs')).hasPendingPartialMigration(l),'Pending historical account migration requires investigation');return removeFinancial(c,true)});}if((await import('./actual-statement-fx-expense.mjs')).migrationSourceConflict(c,await state()))return {action:'review',reason:'Source or transaction belongs to completed cross-budget expense migration'};return removeFinancial(c,false);
- }),
  inventory:withArgs(async()=>{const{api}=await connect();try{return await api.getBudgets();}finally{await api.shutdown();}}),
  snapshot:withArgs(async()=>{
   const currency=option('--currency');assert(BUDGETS[currency]);const{api}=await connect(BUDGETS[currency].syncId);
