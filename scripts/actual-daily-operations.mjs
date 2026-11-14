@@ -96,7 +96,14 @@ async function financial(c,commit){
  if(Object.hasOwn(c,'cardRefinancing'))return (await import('./actual-card-refinancing.mjs')).createRefinancing(c,commit,{connect,snapshot,backup,requireRun,readState:state,save,json,today,budgets:BUDGETS});
  if(Object.hasOwn(c,'installmentTotalRetirement'))return (await import('./actual-installment-total-dedup.mjs')).retireInstallmentTotal(c,commit,{connect,snapshot,backup,requireRun,readState:state,save,json});
  if(Object.hasOwn(c,'accountRename'))return (await import('./actual-account-rename.mjs')).renameAccount(c,commit,{connect,snapshot,backup,requireRun,readState:state,save,json,equal,budgets:BUDGETS});
- if(Object.hasOwn(c,'cashflowCategoryResolution'))return (await import('./actual-cashflow-category.mjs')).resolveCashflowCategory(c,commit,{connect,snapshot,backup,requireRun,readState:state,save,json});
+ if(Object.hasOwn(c,'cashflowCategoryResolution')){
+  const [{resolveCashflowCategory},{createCashflowCategoryAdapter}]=await Promise.all([
+   import('./actual-runtime/application/resolve-cashflow-category.ts'),
+   import('./actual-runtime/adapters/cashflow-category-adapter.ts'),
+  ]);
+  const ports=createCashflowCategoryAdapter({supportedCurrencies:Object.keys(BUDGETS),budgetSyncId:currency=>BUDGETS[currency].syncId,connect,snapshot,backup,requireRun,readState:state,save,json});
+  return resolveCashflowCategory(c,commit,ports);
+ }
  if(Object.hasOwn(c,'cashflowSplitResolution'))return (await import('./actual-cashflow-split.mjs')).resolveCashflowSplit(c,commit,{connect,snapshot,backup,requireRun,readState:state,save,json});
  if(Object.hasOwn(c,'cashflowNotesAmendment'))return (await import('./actual-cashflow-notes.mjs')).amendCashflowNotes(c,commit,{connect,snapshot,backup,requireRun,readState:state,save,json});
  if(Object.hasOwn(c,'historicalExpenseAmountCorrection'))return (await import('./actual-historical-amount.mjs')).correctHistoricalAmount(c,commit,{connect,snapshot,backup,requireRun,readState:state,save,json});
