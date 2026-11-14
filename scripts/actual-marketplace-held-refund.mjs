@@ -7,14 +7,9 @@ const fileOK=s=>typeof s==='string'&&/^[A-Za-z0-9_-]{8,}$/.test(s);
 const textOK=s=>typeof s==='string'&&s.trim().length>=30&&!/[\r\n]/.test(s);
 const day=s=>Date.parse(s+'T00:00:00Z')/86400000;
 const canon=x=>Array.isArray(x)?x.map(canon):x&&typeof x==='object'?Object.fromEntries(Object.keys(x).sort().map(k=>[k,canon(x[k])])):x;
-const eq=(a,b,m)=>assert.deepEqual(canon(a),canon(b),m);
+export const eq=(a,b,m)=>assert.deepEqual(canon(a),canon(b),m);
 const keys=(o,k)=>eq(Object.keys(o).sort(),k.sort(),'Unexpected fields');
 const newSources=p=>[p.sale.sourceId,p.hold.sourceId,p.hold.releaseSourceId,...p.settlements.map(x=>x.sourceId)];
-
-export function heldRefundSourceConflict(candidate,ledger){
- const text=JSON.stringify(candidate);
- return Object.values(ledger.marketplaceHeldRefunds??{}).some(a=>['pending','complete'].includes(a?.status)&&a.candidate&&((a.status==='pending'&&text.includes(a.candidate.wallet))||newSources(a.candidate).some(s=>text.includes(s))));
-}
 
 const isTargetWidget=w=>['cash-flow-card','spending-card'].includes(w.type)||(w.type==='summary-card'&&(w.meta?.conditions??[]).some(c=>c.field==='amount'&&['gt','lt'].includes(c.op)));
 function widgetPlan(widgets){assert(Array.isArray(widgets),'Dashboard inspection required');assert.equal(new Set(widgets.map(w=>w.id)).size,widgets.length,'Duplicate dashboard identity');for(const w of widgets.filter(isTargetWidget))assert(!w.meta?.conditions?.length||!w.meta.conditionsOp||w.meta.conditionsOp==='and','Unsupported dashboard filter composition');return widgets.filter(isTargetWidget).map(w=>w.id).sort();}
@@ -57,10 +52,10 @@ export function classifyHeldRefund(p,s,l,widgets){
  return {action:'reconstruct',checks:p.checks,holdingFinal:0,walletFinalDelta:0,targetWidgets};
 }
 
-const heldNotes=(p,source)=>`Venta cancelada ${p.reference}; fondos retenidos o liquidación según reporte.\nhttps://drive.google.com/file/d/${p.reportId}/view\nhttps://drive.google.com/file/d/${p.claimFileId}/view\nsource=${source}`;
-const hash=async(p,s,a)=>{const {createHash}=await import('node:crypto');return createHash('sha256').update(JSON.stringify(canon({p,s,a}))).digest('hex')};
+export const heldNotes=(p,source)=>`Venta cancelada ${p.reference}; fondos retenidos o liquidación según reporte.\nhttps://drive.google.com/file/d/${p.reportId}/view\nhttps://drive.google.com/file/d/${p.claimFileId}/view\nsource=${source}`;
+export const hash=async(p,s,a)=>{const {createHash}=await import('node:crypto');return createHash('sha256').update(JSON.stringify(canon({p,s,a}))).digest('hex')};
 
-function verifyHeldRefund(p,s,audit,closed){
+export function verifyHeldRefund(p,s,audit,closed){
  const account=s.accounts.find(x=>x.id===audit.holdingId);assert(account&&account.name===p.holdingName&&!!account.closed===closed&&!account.offbudget,'Holding account differs');
  assert.equal(s.balances[audit.holdingId],0,'Holding account is not zero');
  const toHeld=s.payees.filter(x=>x.transfer_acct===audit.holdingId),toWallet=s.payees.filter(x=>x.transfer_acct===p.wallet);assert.equal(toHeld.length,1);assert.equal(toWallet.length,1);
@@ -79,34 +74,9 @@ function verifyHeldRefund(p,s,audit,closed){
  for(const c of p.checks){const balance=s.transactions.filter(t=>t.account===p.wallet&&!t.is_child&&!t.tombstone&&t.date<=c.date).reduce((n,t)=>n+t.amount,0);assert.equal(balance,c.balance,'Daily statement balance mismatch');}
  assert.equal(new Set(found).size,found.length,'Repeated transaction');return found.sort();
 }
-function verifyUnrelated(before,after,p,audit){
+export function verifyUnrelated(before,after,p,audit){
  for(const k of ['rules','schedules'])eq(after[k],before[k],`Unrelated ${k} changed`);const categories=new Map(after.categories.map(x=>[x.id,x]));for(const old of before.categories)eq(categories.get(old.id),old,'Existing category changed');assert.equal(after.categories.length,before.categories.length+1,'Unexpected categories');const category=categories.get(audit.categoryId);assert(category&&category.name===p.incomeCategoryName&&category.group_id===p.incomeGroup&&category.is_income&&!category.hidden,'Canceled-sale category differs');
  for(const k of ['accounts','payees','transactions']){const byId=new Map(after[k].map(x=>[x.id,x]));for(const old of before[k])eq(byId.get(old.id),old,`Existing ${k} changed`);}
  assert.equal(after.accounts.length,before.accounts.length+1,'Unexpected accounts');assert.equal(after.payees.length,before.payees.length+1,'Unexpected payees');assert.equal(after.transactions.length,before.transactions.length+1+p.settlements.length+4,'Unexpected transactions');
  for(const [id,value] of Object.entries(before.balances))assert.equal(after.balances[id],value,'Existing final balance changed');assert.equal(after.balances[audit.holdingId],0);
-}
-export async function reconstructHeldRefund(p,commit,d){
- assert(BUDGETS[p.currency],'Unsupported currency');
- let l=commit?await d.requireRun():await d.readState(),{api,rt}=await d.connect(BUDGETS[p.currency]?.syncId),before,beforeWidgets,action,dir,holdingId,categoryId;
- try{
-  before=await d.snapshot(api);beforeWidgets=await d.readDashboard(api);const prior=l.marketplaceHeldRefunds?.[p.reference];
-  if(prior){assert.equal(prior.status,'complete','Pending operation requires investigation');eq(prior.candidate,p,'Candidate conflicts with audit');const ids=verifyHeldRefund(p,before,prior,true);eq(ids,prior.ids,'Posted identities changed');eq(beforeWidgets,prior.widgetsAfter,'Dashboard changed since audit');return {action:'existing',verified:true,holdingId:prior.holdingId,backup:prior.backup};}
-  action=classifyHeldRefund(p,before,l,beforeWidgets);const planHash=await hash(p,{budget:before,widgets:beforeWidgets},action);if(!commit)return {...action,candidate:p,planHash};
-  assert.equal(d.expectedPlan,planHash,'Preview missing or changed');dir=await d.backup(api,p.currency,before);await d.json(dir+'/marketplace-held-refund.json',{candidate:p,action,beforeWidgets});await api.sync();eq(await d.snapshot(api),before,'Budget changed before write');eq(await d.readDashboard(api),beforeWidgets,'Dashboard changed before write');l=await d.requireRun();eq(classifyHeldRefund(p,before,l,beforeWidgets),action,'Preview changed');
-  l.marketplaceHeldRefunds??={};l.marketplaceHeldRefunds[p.reference]={status:'pending',stage:'before-category',candidate:p,backup:dir};await d.save(l);await d.requireRun();
-  categoryId=await api.createCategory({name:p.incomeCategoryName,group_id:p.incomeGroup,is_income:true});assert(typeof categoryId==='string'&&categoryId,'Category not created');l=await d.requireRun();l.marketplaceHeldRefunds[p.reference].categoryId=categoryId;l.marketplaceHeldRefunds[p.reference].stage='before-widgets';await d.save(l);const targetSet=new Set(action.targetWidgets);const widgetsAfter=beforeWidgets.map(w=>targetSet.has(w.id)?withExclusion(w,categoryId):w);for(const w of widgetsAfter.filter(w=>targetSet.has(w.id))){await d.requireRun();await d.updateWidget(rt,w)}eq(await d.readDashboard(api),widgetsAfter,'Dashboard filter verification failed');l=await d.requireRun();l.marketplaceHeldRefunds[p.reference].widgetsAfter=widgetsAfter;l.marketplaceHeldRefunds[p.reference].stage='before-account';await d.save(l);await d.requireRun();
-  holdingId=await api.createAccount({name:p.holdingName,offbudget:false,closed:false},0);assert(typeof holdingId==='string'&&holdingId,'Holding account not created');l=await d.requireRun();l.marketplaceHeldRefunds[p.reference].holdingId=holdingId;l.marketplaceHeldRefunds[p.reference].stage='before-posting';await d.save(l);
-  const payees=await api.getPayees(),toHeld=payees.filter(x=>x.transfer_acct===holdingId);assert.equal(toHeld.length,1);
-  for(const e of [p.sale,...p.settlements]){await d.requireRun();await api.addTransactions(p.wallet,[{date:e.date,amount:e.amount,payee:p.payee,category:categoryId,imported_id:e.sourceId,notes:heldNotes(p,e.sourceId),cleared:false}],{runTransfers:false,learnCategories:false});}
-  for(const e of [{date:p.hold.date,amount:-p.hold.amount,sourceId:p.hold.sourceId},{date:p.hold.releaseDate,amount:p.hold.amount,sourceId:p.hold.releaseSourceId}]){await d.requireRun();await api.addTransactions(p.wallet,[{date:e.date,amount:e.amount,payee:toHeld[0].id,category:null,imported_id:e.sourceId,notes:heldNotes(p,e.sourceId),cleared:false}],{runTransfers:true,learnCategories:false});}
-  await api.sync();
- }finally{await api.shutdown()}
- ({api,rt}=await d.connect(BUDGETS[p.currency].syncId));let ids;try{
-  const mid=await d.snapshot(api);ids=verifyHeldRefund(p,mid,{holdingId,categoryId},false);verifyUnrelated(before,mid,p,{holdingId,categoryId});eq(await d.readDashboard(api),l.marketplaceHeldRefunds[p.reference].widgetsAfter,'Dashboard changed');await d.json(dir+'/before-close.json',mid);
-  l=await d.requireRun();assert.equal(l.marketplaceHeldRefunds?.[p.reference]?.stage,'before-posting');l.marketplaceHeldRefunds[p.reference].stage='verified-before-close';l.marketplaceHeldRefunds[p.reference].ids=ids;await d.save(l);await d.requireRun();await api.closeAccount(holdingId);await api.sync();
- }finally{await api.shutdown()}
- ({api,rt}=await d.connect(BUDGETS[p.currency].syncId));try{
-  const after=await d.snapshot(api),finalIds=verifyHeldRefund(p,after,{holdingId,categoryId},true);eq(finalIds,ids,'Posted identities changed');verifyUnrelated(before,after,p,{holdingId,categoryId});eq(await d.readDashboard(api),l.marketplaceHeldRefunds[p.reference].widgetsAfter,'Dashboard changed');await d.json(dir+'/after.json',after);
-  l=await d.requireRun();assert.equal(l.marketplaceHeldRefunds?.[p.reference]?.stage,'verified-before-close');eq(l.marketplaceHeldRefunds[p.reference].candidate,p,'Pending candidate changed');l.marketplaceHeldRefunds[p.reference]={...l.marketplaceHeldRefunds[p.reference],status:'complete',stage:'verified',ids,verifiedAt:new Date().toISOString()};await d.save(l);return {action:'reconstruct',verified:true,holdingId,categoryId,ids,backup:dir};
- }finally{await api.shutdown()}
 }
