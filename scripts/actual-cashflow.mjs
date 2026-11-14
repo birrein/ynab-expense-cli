@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { isDeepStrictEqual } from 'node:util';
 import { classifyOwnedPostingDate } from './actual-transfer-posting-dates.mjs';
+import { normalizeCashflowPayee as normalizedPayee, validateCashflowCandidate } from './actual-runtime/domain/cashflow-classification-policy.ts';
 const review=reason=>({action:'review',reason});
-const normalizedPayee=name=>name.normalize('NFKC').trim().replace(/\s+/gu,' ').toLocaleLowerCase('en-US');
 const notes=c=>[c.notes,...(c.type==='expense'&&c.category==null?['Categoría pendiente: '+c.categoryReason]:[]),...c.sourceIds.map(x=>'https://mail.google.com/mail/u/0/#all/'+x),...(c.driveFileIds??[]).map(x=>'https://drive.google.com/file/d/'+x+'/view'),'source='+c.sourceId].filter(Boolean).join('\n');
 function migratedLegacyLinePair(c,s,ledger){
  const r=ledger.cashflows?.[c.sourceId],d=c.distinctLegacyLineMatch;
@@ -24,27 +24,8 @@ function migratedLegacyLinePair(c,s,ledger){
 }
 export function pendingInterestSourceConflict(candidate,ledger){const encoded=JSON.stringify(candidate);return Object.values(ledger.distinctInterestIntents??{}).some(a=>a?.status==='pending'&&a.candidate&&[a.candidate.sourceId,...(a.candidate.sourceIds??[])].some(id=>typeof id==='string'&&id&&encoded.includes(id)));}
 export function classifyCashflow(c,s,ledger={},readbackId=null){
- const keys=new Set(['cashflow','type','currency','account','destination','date','amount','sourceId','sourceIds','driveFileIds','evidence','counterpartyEvidence','category','categoryReason','payeeName','notes','distinctTransfer','distinctStatementTransfer','distinctStatementExpense','distinctGmailStatementExpense','distinctStatementRows','distinctLegacyStatementExpense','distinctAnnotatedLegacyRows','distinctVerifiedStatementMatches','distinctSameDayStatementExpense','distinctIdenticalStatementRows','distinctLegacyLineMatch','distinctVerifiedLinePayment','distinctSameOriginTransfer','distinctVerifiedStatementIncome']);if(Object.keys(c).some(k=>!keys.has(k)))return review('Mixed or unknown fields');
- for(const k of ['type','currency','account','date','sourceId','evidence','notes'])if(typeof c[k]!=='string'||!c[k].trim())return review('Missing '+k);
- if(Object.hasOwn(c,'driveFileIds')&&!Array.isArray(c.driveFileIds))return review('Invalid identity or source');
- if(!['CLP','USD'].includes(c.currency)||!/^\d{4}-\d\d-\d\d$/.test(c.date)||!/^bank:[A-Za-z0-9:_-]+$/.test(c.sourceId)||!Number.isSafeInteger(c.amount)||!Array.isArray(c.sourceIds)||!c.sourceIds.every(x=>typeof x==='string'&&/^[a-f0-9]+$/.test(x))||new Set(c.sourceIds).size!==c.sourceIds.length||!Array.isArray(c.driveFileIds??[])||!(c.driveFileIds??[]).every(x=>typeof x==='string'&&/^[A-Za-z0-9_-]+$/.test(x))||new Set(c.driveFileIds??[]).size!==(c.driveFileIds??[]).length||c.sourceIds.length+(c.driveFileIds??[]).length===0)return review('Invalid identity or source');
- for(const audit of Object.values(ledger.marketplaceSaleTransfers??{})){const p=audit?.candidate;if(!p||!['pending','complete'].includes(audit.status))continue;const claimed=[p.settlementSource,p.transferSource,p.saleMessageId,p.transferMessageId];if([c.sourceId,...c.sourceIds].some(id=>claimed.includes(id)))return review('Source reserved by marketplace sale transfer');}
- const active=id=>s.accounts.some(x=>x.id===id&&!x.closed&&!x.offbudget);if(!active(c.account))return review('Origin account unavailable');
- if(c.type==='transfer'){
-  if(c.amount>=0||!c.destination||c.destination===c.account||!active(c.destination)||!c.counterpartyEvidence||!s.payees.some(x=>x.transfer_acct===c.destination)||!s.payees.some(x=>x.transfer_acct===c.account))return review('Transfer accounts or evidence invalid');
- }else if(c.type==='income'){
-  if(c.amount<=0||!c.payeeName||!s.categories.some(x=>x.id===c.category&&x.is_income&&!x.hidden))return review('Income category or amount invalid');
- }else if(c.type==='expense'){
-  if(c.amount>=0||!c.payeeName||(c.category==null?typeof c.categoryReason!=='string'||!c.categoryReason.trim():!s.categories.some(x=>x.id===c.category&&!x.is_income&&!x.hidden)))return review('Expense category or amount invalid');
- }else return review('Unsupported cashflow type');
- let payeeAction;
- if(c.type!=='transfer'){
-  if(typeof c.payeeName!=='string'||c.payeeName!==c.payeeName.trim()||/[\u0000-\u001f\u007f]/u.test(c.payeeName))return review('Invalid payee name');
-  const matches=s.payees.filter(p=>typeof p.name==='string'&&normalizedPayee(p.name)===normalizedPayee(c.payeeName));
-  if(matches.length>1||(matches.length===1&&(matches[0].name!==c.payeeName||matches[0].transfer_acct)))return review('Ambiguous payee name');
-  payeeAction=matches.length?'existing':'create';
- }
- if([c.distinctTransfer,c.distinctStatementTransfer,c.distinctStatementExpense,c.distinctGmailStatementExpense,c.distinctStatementRows,c.distinctLegacyStatementExpense,c.distinctAnnotatedLegacyRows,c.distinctVerifiedStatementMatches,c.distinctSameDayStatementExpense,c.distinctIdenticalStatementRows,c.distinctLegacyLineMatch,c.distinctVerifiedLinePayment,c.distinctSameOriginTransfer,c.distinctVerifiedStatementIncome].filter(Boolean).length>1)return review('Mixed distinct evidence');
+ const validation=validateCashflowCandidate(c,s,ledger);if(!validation.ok)return validation.action;
+ const {payeeAction,isActiveAccount:active}=validation;
  if(Object.hasOwn(c,'distinctGmailStatementExpense')){
   const d=c.distinctGmailStatementExpense,fields=['statementFileId','priorTransaction','priorRecord','priorSourceId','priorStatementReference','newStatementReference','priorStatementDescriptor','newStatementDescriptor','evidence'];
   const text=x=>typeof x==='string'&&x.trim().length>0, norm=x=>normalizedPayee(x).replace(/[^\p{L}\p{N}]+/gu,' ').trim().replace(/\s+/gu,' '),validDate=x=>typeof x==='string'&&/^\d{4}-\d\d-\d\d$/.test(x)&&Number.isFinite(Date.parse(x+'T00:00:00Z'))&&new Date(x+'T00:00:00Z').toISOString().slice(0,10)===x;

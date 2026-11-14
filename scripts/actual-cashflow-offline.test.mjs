@@ -25,6 +25,11 @@ if (baselineRoot && candidateRoot) {
       { name: 'preview', args: [['plan']], candidate },
       { name: 'commit-retry', args: [['apply', '--run-id', 'lease', '--commit'], ['apply', '--run-id', 'lease', '--commit']], candidate, lease: true },
       { name: 'rejection', args: [['plan']], candidate: { ...candidate, amount: 1200 } },
+      { name: 'candidate-precedence', args: [['plan']], candidate: { ...candidate, type: '', unexpected: true } },
+      { name: 'source-identity', args: [['plan']], candidate: { ...candidate, sourceIds: ['abc', 'abc'] } },
+      { name: 'reserved-source', args: [['plan']], candidate, state: { marketplaceSaleTransfers: { sale: { status: 'pending', candidate: { settlementSource: candidate.sourceId } } } } },
+      { name: 'unavailable-account', args: [['plan']], candidate: { ...candidate, account: 'closed-account' } },
+      { name: 'normalized-payee', args: [['plan']], candidate, payees: [{ id: 'normalized', name: 'ＯＦＦＬＩＮＥ　ＭＥＲＣＨＡＮＴ' }] },
       { name: 'backup-order-drift', args: [['apply', '--run-id', 'lease', '--commit']], candidate, lease: true, mode: 'backup-drift' },
       { name: 'readback-drift', args: [['apply', '--run-id', 'lease', '--commit']], candidate, lease: true, mode: 'readback-drift' },
     ];
@@ -54,6 +59,34 @@ if (baselineRoot && candidateRoot) {
         assert.equal(JSON.parse(after.results[0].stdout).action, 'review');
         assert.equal(after.budget.transactions.length, 0);
         assert.equal(after.state.cashflows, undefined);
+      } else if (scenario.name === 'candidate-precedence') {
+        assert.equal(after.results[0].status, 0);
+        assert.equal(JSON.parse(after.results[0].stdout).action, 'review');
+        assert.equal(JSON.parse(after.results[0].stdout).reason, 'Mixed or unknown fields');
+        assert.equal(after.budget.transactions.length, 0);
+        assert.equal(after.state.cashflows, undefined);
+      } else if (scenario.name === 'source-identity') {
+        assert.equal(after.results[0].status, 0);
+        assert.equal(JSON.parse(after.results[0].stdout).action, 'review');
+        assert.equal(JSON.parse(after.results[0].stdout).reason, 'Invalid identity or source');
+        assert.equal(after.budget.transactions.length, 0);
+        assert.equal(after.state.cashflows, undefined);
+      } else if (scenario.name === 'reserved-source') {
+        assert.equal(after.results[0].status, 0);
+        assert.equal(JSON.parse(after.results[0].stdout).action, 'review');
+        assert.equal(JSON.parse(after.results[0].stdout).reason, 'Source reserved by marketplace sale transfer');
+        assert.equal(after.budget.transactions.length, 0);
+        assert(after.state.marketplaceSaleTransfers.sale);
+      } else if (scenario.name === 'unavailable-account') {
+        assert.equal(after.results[0].status, 0);
+        assert.equal(JSON.parse(after.results[0].stdout).action, 'review');
+        assert.equal(JSON.parse(after.results[0].stdout).reason, 'Origin account unavailable');
+        assert.equal(after.budget.transactions.length, 0);
+      } else if (scenario.name === 'normalized-payee') {
+        assert.equal(after.results[0].status, 0);
+        assert.equal(JSON.parse(after.results[0].stdout).action, 'review');
+        assert.equal(JSON.parse(after.results[0].stdout).reason, 'Ambiguous payee name');
+        assert.equal(after.budget.transactions.length, 0);
       } else if (scenario.name === 'backup-order-drift') {
         assert.equal(after.results[0].status, 1);
         assert.match(after.results[0].stderr, /Budget changed before cashflow/);
@@ -95,10 +128,10 @@ async function prepareTree(sourceRoot, destination) {
 async function runScenario(tree, root, scenario) {
   const dailyRoot = join(root, 'daily');
   await mkdir(dailyRoot, { recursive: true });
-  const state = scenario.lease ? { activeRun: { id: 'lease' } } : {};
+  const state = { ...scenario.state, ...(scenario.lease ? { activeRun: { id: 'lease' } } : {}) };
   const budget = {
     accounts: [{ id: 'account', closed: false, offbudget: false }],
-    categories: [{ id: 'expense', is_income: false, hidden: false }], payees: [], transactions: [],
+    categories: [{ id: 'expense', is_income: false, hidden: false }], payees: scenario.payees ?? [], transactions: [],
     rules: [], schedules: [], balances: { account: 0 },
   };
   const statePath = join(dailyRoot, 'state.json'), budgetPath = join(root, 'budget.json'), eventsPath = join(root, 'events.json');

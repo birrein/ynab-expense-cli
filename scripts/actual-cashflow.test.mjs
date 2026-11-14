@@ -149,6 +149,15 @@ const expenseSnap=()=>{const s=snap();s.categories.push({id:'expense',is_income:
 test('preview shows creation of an absent exact merchant',()=>assert.equal(classifyCashflow(expense(),expenseSnap()).payeeAction,'create'));
 test('preview rejects case and whitespace-equivalent merchants and transfer-name collisions',()=>{for(const p of [{id:'x',name:' new merchant '},{id:'x',name:'NEW MERCHANT'},{id:'x',name:'New Merchant',transfer_acct:'b'}]){const s=expenseSnap();s.payees.push(p);assert.equal(classifyCashflow(expense(),s).action,'review')}});
 test('preview reuses one exact ordinary payee',()=>{const s=expenseSnap();s.payees.push({id:'x',name:'New Merchant'});assert.equal(classifyCashflow(expense(),s).payeeAction,'existing')});
+test('common validation preserves exact rejection precedence, normalized payee rejection, and transfer result shape',()=>{
+ assert.deepEqual(classifyCashflow({...base,type:'',sourceId:'bad',unexpected:true},snap()),{action:'review',reason:'Mixed or unknown fields'});
+ assert.deepEqual(classifyCashflow({...base,type:'',sourceId:'bad'},snap()),{action:'review',reason:'Missing type'});
+ const c=expense(),s=expenseSnap();s.payees.push({id:'normalized',name:'ＮＥＷ　ＭＥＲＣＨＡＮＴ'});
+ assert.deepEqual(classifyCashflow(c,s),{action:'review',reason:'Ambiguous payee name'});
+ const transfer=classifyCashflow(base,snap());assert.deepEqual(transfer,{action:'create'});assert.equal(Object.hasOwn(transfer,'payeeAction'),false);
+ assert.throws(()=>classifyCashflow(null,snap()),TypeError);
+ assert.throws(()=>classifyCashflow(base,null),TypeError);
+});
 
 function harness({failFirstPost=false,mutateOnBackup=false}={}){
  const state=expenseSnap(),lease={};let created=0,posts=0,backups=0;
