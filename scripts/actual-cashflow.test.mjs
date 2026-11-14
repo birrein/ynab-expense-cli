@@ -354,3 +354,25 @@ test('verified same-origin transfer preserves prior pair, audits and retries wit
  const ctx={budgets:{CLP:{syncId:'budget'}},connect:async()=>({api}),snapshot:async()=>structuredClone(state),backup:async()=>{events.push('backup');return '/backup'},requireRun:async()=>l,readState:async()=>l,save:async()=>{},json:async()=>{},equal:(a,b,m)=>assert.deepEqual(a,b,m)};
  assert.equal((await cashflow(c,true,ctx)).verified,true);assert.deepEqual(state.transactions.slice(0,2),s.transactions);assert.deepEqual(l.cashflows[c.sourceId].distinctSameOriginTransfer,c.distinctSameOriginTransfer);assert.equal((await cashflow(c,true,ctx)).action,'existing');assert.deepEqual(events,['backup','write']);
 });
+
+test('identical statement evidence preserves all eight rejection reasons in order through the classifier',()=>{
+ const cases=[
+  [({c})=>c.distinctIdenticalStatementRows.rowCount=3,'Invalid identical statement rows evidence'],
+  [({c})=>c.distinctIdenticalStatementRows.accounting.extra=1,'Invalid statement accounting'],
+  [({c})=>c.distinctIdenticalStatementRows.accounting.currentBill+=1001,'Statement totals do not corroborate two rows'],
+  [({s})=>s.transactions[0].amount++,'Conflicting identical statement row'],
+  [({l})=>delete l.cashflows['bank:test:row1of2'],'Unverified identical statement row'],
+  [({c})=>c.distinctIdenticalStatementRows.otherMerchant=null,'Invalid other merchant evidence'],
+  [({c})=>c.distinctIdenticalStatementRows.otherMerchant.priorMerchant='Shop','Conflicting other merchant row'],
+  [({l})=>l.cashflows['bank:transit'].status='pending','Unverified other merchant row'],
+ ];
+ for(const [mutate,reason] of cases){const x=identicalRowsWithOtherMerchant();mutate(x);assert.deepEqual(classifyCashflow(x.c,x.s,x.l),{action:'review',reason})}
+ const x=identicalRows();x.c.distinctIdenticalStatementRows.otherMerchant=false;
+ assert.deepEqual(classifyCashflow(x.c,x.s,x.l),{action:'review',reason:'Invalid other merchant evidence'});
+});
+
+test('identical statement final coverage and categorized or uncategorized review label remain classifier responsibilities',()=>{
+ for(const category of ['travel',null]){const x=identicalRows();x.c.category=category;x.c.categoryReason=category?undefined:'Items unknown';if(category)x.s.categories.push({id:category,is_income:false});const result=classifyCashflow(x.c,x.s,x.l);assert.deepEqual(result,category?{action:'create',payeeAction:'existing'}:{action:'create',payeeAction:'existing',label:'Actual/Review'})}
+ const x=identicalRows();x.s.transactions.push({id:'extra',account:x.c.account,date:x.c.date,amount:x.c.amount});
+ assert.deepEqual(classifyCashflow(x.c,x.s,x.l),{action:'review',reason:'Identical statement rows do not cover all matches'});
+});

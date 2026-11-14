@@ -53,6 +53,61 @@ if (baselineRoot && candidateRoot) {
         matches: [{ statementDate: rowsPrior.date, transaction: rowsPrior }],
       },
     };
+    const identicalRowsFixture = ({ otherMerchant = false, category = null, sourceIds = [] } = {}) => {
+      const priorSource = 'bank:offline-identical:row1of2';
+      const prior = {
+        id: 'identical-prior', account: 'account', date: candidate.date, amount: candidate.amount,
+        payee: 'identical-payee', category, imported_id: priorSource,
+        notes: `Prior purchase\nhttps://drive.google.com/file/d/statement123/view\nsource=${priorSource}`,
+      };
+      const transactions = [prior];
+      const payees = [{ id: 'identical-payee', name: 'Identical Merchant' }];
+      const ledger = { cashflows: { [priorSource]: {
+        type: 'expense', id: prior.id, currency: 'CLP', account: 'account', date: prior.date,
+        amount: prior.amount, category, status: 'review', driveFileIds: ['statement123'], sourceIds: [],
+        verifiedAt: '2026-09-03T00:00:00Z',
+      } } };
+      const distinctIdenticalStatementRows = {
+        statementFileId: 'statement123', priorTransaction: structuredClone(prior), rowCount: 2,
+        priorOrdinal: 1, newOrdinal: 2, evidence: 'Two identical rows corroborated by the statement.',
+        accounting: { previousBill: 10000, payments: 2000, operations: 5000, financeCharges: 100, currentBill: 13100 },
+      };
+      if (otherMerchant) {
+        const otherSource = 'bank:offline-other-merchant';
+        const other = {
+          id: 'other-merchant-prior', account: 'account', date: candidate.date, amount: candidate.amount,
+          payee: 'other-payee', category, imported_id: otherSource,
+          notes: `Prior transit\nhttps://drive.google.com/file/d/statement123/view\nsource=${otherSource}`,
+        };
+        transactions.push(other);
+        payees.push({ id: 'other-payee', name: 'Other Merchant' });
+        ledger.cashflows[otherSource] = {
+          type: 'expense', id: other.id, currency: 'CLP', account: 'account', date: other.date,
+          amount: other.amount, category, status: 'registered', driveFileIds: ['statement123'], sourceIds: [],
+          verifiedAt: '2026-09-03T00:00:00Z',
+        };
+        distinctIdenticalStatementRows.otherMerchant = {
+          priorTransaction: structuredClone(other), priorMerchant: 'Other Merchant',
+          evidence: 'The statement identifies a separate merchant row.',
+        };
+      }
+      return {
+        candidate: {
+          ...candidate, sourceId: 'bank:offline-identical:row2of2', sourceIds, category,
+          ...(category == null ? { categoryReason: 'Items unknown' } : { categoryReason: undefined }),
+          payeeName: 'Identical Merchant', distinctIdenticalStatementRows,
+        }, transactions, payees, ledger,
+      };
+    };
+    const identicalCategorized = identicalRowsFixture({ category: 'expense' });
+    const identicalUncategorized = identicalRowsFixture();
+    const identicalOtherMerchant = identicalRowsFixture({ otherMerchant: true, category: 'expense' });
+    const identicalStaleLedger = identicalRowsFixture();
+    identicalStaleLedger.ledger.cashflows['bank:offline-identical:row1of2'].status = 'pending';
+    const identicalAccountingConflict = identicalRowsFixture();
+    identicalAccountingConflict.candidate.distinctIdenticalStatementRows.accounting.currentBill += 1001;
+    const identicalOtherSourceOverlap = identicalRowsFixture({ otherMerchant: true, category: 'expense', sourceIds: ['abcdef0123456789'] });
+    identicalOtherSourceOverlap.ledger.cashflows['bank:offline-other-merchant'].sourceIds = ['abcdef0123456789'];
     const expensePrior = {
       id: 'expense-prior', account: 'account', date: '2026-09-02', amount: -1200,
       payee: 'expense-prior-payee',
@@ -323,6 +378,42 @@ if (baselineRoot && candidateRoot) {
       { name: 'rows-stale', args: [['plan']], candidate: rowsCandidate,
         transactions: [{ ...rowsPrior, date: '2026-09-03' }], payees: [{ id: 'rows-payee', name: 'Rows Merchant' }],
         expected: { action: 'review', reason: 'Conflicting distinct statement row', phase: 'reject' } },
+      { name: 'identical-categorized-preview', args: [['plan']], candidate: identicalCategorized.candidate,
+        transactions: identicalCategorized.transactions, payees: identicalCategorized.payees, ledger: identicalCategorized.ledger,
+        expected: { action: 'create', phase: 'preview', label: null } },
+      { name: 'identical-uncategorized-preview', args: [['plan']], candidate: identicalUncategorized.candidate,
+        transactions: identicalUncategorized.transactions, payees: identicalUncategorized.payees, ledger: identicalUncategorized.ledger,
+        expected: { action: 'create', phase: 'preview', label: 'Actual/Review' } },
+      { name: 'identical-uncategorized-apply-retry', args: [['apply', '--run-id', 'lease', '--commit'], ['apply', '--run-id', 'lease', '--commit']],
+        candidate: identicalUncategorized.candidate, lease: true, transactions: identicalUncategorized.transactions,
+        payees: identicalUncategorized.payees, ledger: identicalUncategorized.ledger,
+        expected: { action: 'create', phase: 'retry', auditStatus: 'review', label: 'Actual/Review' } },
+      { name: 'identical-other-merchant-apply-retry', args: [['apply', '--run-id', 'lease', '--commit'], ['apply', '--run-id', 'lease', '--commit']],
+        candidate: identicalOtherMerchant.candidate, lease: true, transactions: identicalOtherMerchant.transactions,
+        payees: identicalOtherMerchant.payees, ledger: identicalOtherMerchant.ledger,
+        expected: { action: 'create', phase: 'retry', auditStatus: 'registered', label: null } },
+      { name: 'identical-malformed-other-merchant', args: [['plan']],
+        candidate: { ...identicalCategorized.candidate, distinctIdenticalStatementRows: {
+          ...identicalCategorized.candidate.distinctIdenticalStatementRows, otherMerchant: null,
+        } }, transactions: identicalCategorized.transactions, payees: identicalCategorized.payees, ledger: identicalCategorized.ledger,
+        expected: { action: 'review', reason: 'Invalid other merchant evidence', phase: 'reject' } },
+      { name: 'identical-accounting-conflict', args: [['plan']], candidate: identicalAccountingConflict.candidate,
+        transactions: identicalAccountingConflict.transactions, payees: identicalAccountingConflict.payees, ledger: identicalAccountingConflict.ledger,
+        expected: { action: 'review', reason: 'Statement totals do not corroborate two rows', phase: 'reject' } },
+      { name: 'identical-ledger-unverified', args: [['plan']], candidate: identicalStaleLedger.candidate,
+        transactions: identicalStaleLedger.transactions, payees: identicalStaleLedger.payees, ledger: identicalStaleLedger.ledger,
+        expected: { action: 'review', reason: 'Unverified identical statement row', phase: 'reject' } },
+      { name: 'identical-other-source-overlap', args: [['plan']], candidate: identicalOtherSourceOverlap.candidate,
+        transactions: identicalOtherSourceOverlap.transactions, payees: identicalOtherSourceOverlap.payees, ledger: identicalOtherSourceOverlap.ledger,
+        expected: { action: 'review', reason: 'Unverified other merchant row', phase: 'reject' } },
+      { name: 'identical-prior-conflict', args: [['plan']], candidate: identicalUncategorized.candidate,
+        transactions: [{ ...identicalUncategorized.transactions[0], date: '2026-09-02' }],
+        payees: identicalUncategorized.payees, ledger: identicalUncategorized.ledger,
+        expected: { action: 'review', reason: 'Conflicting identical statement row', phase: 'reject' } },
+      { name: 'identical-final-extra-match', args: [['plan']], candidate: identicalUncategorized.candidate,
+        transactions: [...identicalUncategorized.transactions, { id: 'identical-extra', account: 'account', date: candidate.date, amount: candidate.amount }],
+        payees: identicalUncategorized.payees, ledger: identicalUncategorized.ledger,
+        expected: { action: 'review', reason: 'Identical statement rows do not cover all matches', phase: 'reject' } },
       { name: 'expense-apply-retry', args: [['apply', '--run-id', 'lease', '--commit'], ['apply', '--run-id', 'lease', '--commit']],
         candidate: expenseCandidate, lease: true, transactions: [expensePrior],
         payees: [{ id: 'expense-prior-payee', name: 'Prior Merchant' }], expected: { action: 'create', phase: 'retry', auditStatus: 'registered' } },
@@ -362,6 +453,11 @@ if (baselineRoot && candidateRoot) {
         if (expected.phase === 'retry') assert.deepEqual(actions, ['create', 'existing'], `${scenario.name}: public actions`);
         else assert(actions.every(action => action === expected.action), `${scenario.name}: public action`);
         if (expected.reason) assert.equal(JSON.parse(after.results[0].stdout).reason, expected.reason);
+        if (Object.hasOwn(expected, 'label')) {
+          const result = JSON.parse(after.results[0].stdout);
+          if (expected.label === null) assert.equal(Object.hasOwn(result, 'label'), false, `${scenario.name}: no label`);
+          else assert.equal(result.label, expected.label, `${scenario.name}: review label`);
+        }
         assert.equal(after.clientDirectories, 0, `${scenario.name}: client cleanup`);
         if (expected.phase === 'audit-retry') {
           assert(after.events.every(event => event === 'shutdown'), `${scenario.name}: no API writes or backup`);
