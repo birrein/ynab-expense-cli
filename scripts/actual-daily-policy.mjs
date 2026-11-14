@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { prefixNoteTags } from './actual-note-tags.mjs';
 import { nextWindows } from './actual-runtime/domain/daily-windows.ts';
 export { nextWindows };
+export function assertReviewedWindow(kind){assert(['daily','backfill'].includes(kind));}
 export const BUDGETS = {
  CLP:{syncId:'5c58e53d-be34-4968-b944-f5b3b8b3b874',name:'Finanzas CLP'},
  USD:{syncId:'da939d35-040a-4a5a-9309-f83aa809a1c6',name:'Finanzas USD'},

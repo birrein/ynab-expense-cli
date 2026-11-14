@@ -48,6 +48,41 @@ test('run lease excludes concurrent runs and incomplete searches cannot advance 
   assert.equal(final.runs[0].report.pending.length,1);
  }finally{await rm(root,{recursive:true});}
 });
+
+test('finish-run with a dangling --file preserves the missing-path error and releases its lock',async t=>{
+ const fixture=await compatibilityFixture(t);
+ const state={dailyThrough:'2026-10-09',backfillThrough:'2026-08-07',activeRun:{id:'lease-id',windows:{daily:{from:'2026-10-10',to:'2026-10-10'},backfill:{from:'2026-08-08',to:'2026-08-14'}}},records:{retained:true},runs:[]};
+ const stateBytes=JSON.stringify(state);
+ await mkdir(fixture.root,{recursive:true});
+ await writeFile(join(fixture.root,'state.json'),stateBytes);
+
+ const result=fixture.run('finish-run','--run-id','lease-id','--file');
+
+ assert.equal(result.status,1);
+ assert.equal(result.stdout,'');
+ assert.equal(result.stderr,'The "path" argument must be of type string or an instance of Buffer or URL. Received undefined\n');
+ assert.equal(await readFile(join(fixture.root,'state.json'),'utf8'),stateBytes);
+ assert.deepEqual((await readdir(fixture.root)).sort(),['state.json']);
+});
+
+test('finish-run with an unknown reviewed window preserves the legacy assertion error and releases its lock',async t=>{
+ const fixture=await compatibilityFixture(t);
+ const state={dailyThrough:'2026-10-09',backfillThrough:'2026-08-07',activeRun:{id:'lease-id',windows:{daily:{from:'2026-10-10',to:'2026-10-10'},backfill:{from:'2026-08-08',to:'2026-08-14'}}},records:{retained:true},runs:[]};
+ const stateBytes=JSON.stringify(state);
+ const reportPath=join(fixture.root,'report.json');
+ await mkdir(fixture.root,{recursive:true});
+ await writeFile(join(fixture.root,'state.json'),stateBytes);
+ await writeFile(reportPath,JSON.stringify({reviewed:['madeup'],completeSearch:true}));
+
+ const result=fixture.run('finish-run','--run-id','lease-id','--file',reportPath);
+
+ assert.equal(result.status,1);
+ assert.equal(result.stdout,'');
+ assert.equal(result.stderr,"The expression evaluated to a falsy value:\n\n  assert(['daily','backfill'].includes(kind))\n\n");
+ assert.equal(await readFile(join(fixture.root,'state.json'),'utf8'),stateBytes);
+ assert.deepEqual((await readdir(fixture.root)).sort(),['report.json','state.json']);
+});
+
 test('a pending account migration blocks removal before candidate validation or connection',async()=>{
  const root=await mkdtemp(join(tmpdir(),'actual-pending-migration-'));
  try{await writeFile(root+'/state.json',JSON.stringify({activeRun:{id:'lease'},historicalAccountMigrations:{x:{status:'pending'}}}));const file=root+'/candidate.json';await writeFile(file,'{}');for(const args of [['remove','--file',file,'--run-id','lease','--commit'],['apply','--file',file,'--run-id','lease','--commit'],['adopt-budgets','--commit']]){const r=spawnSync(process.execPath,[script,...args],{encoding:'utf8',env:{...process.env,ACTUAL_DAILY_DIR:root}});assert.notEqual(r.status,0);assert.match(r.stderr,/Pending historical account migration/)}}finally{await rm(root,{recursive:true})}

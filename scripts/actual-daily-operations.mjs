@@ -461,11 +461,6 @@ async function removeFinancial(c,commit){
 }
 function withArgs(handler){return async suppliedArgs=>{args=[...suppliedArgs];return handler();};}
 export const commandHandlers={
- 'finish-run':withArgs(async()=>locked(async()=>{
-  const s=await requireRun(),report=await readJSON(option('--file'));assert(Array.isArray(report.reviewed),'Explicit reviewed windows required');
-  for(const kind of report.reviewed){assert(['daily','backfill'].includes(kind));const w=s.activeRun.windows[kind];assert(w,'No window for '+kind);assert(report.completeSearch===true,'Search pagination must be complete');s[kind==='daily'?'dailyThrough':'backfillThrough']=w.to;}
-  s.runs.push({...s.activeRun,finishedAt:new Date().toISOString(),report});s.activeRun=null;await save(s);return {saved:true};
- })),
  plan:withArgs(async()=>{const c=await readJSON(option('--file'));return financial(c,false);}),
  apply:withArgs(async()=>{const c=await readJSON(option('--file'));assert(args.includes('--commit'),'--commit required');return locked(()=>financial(c,true));}),
  remove:withArgs(async()=>{

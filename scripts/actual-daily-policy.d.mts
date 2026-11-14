@@ -16,3 +16,4 @@ export interface DailyWindows {
 }
 
 export function nextWindows(today: string, state: DailyState): DailyWindows;
+export function assertReviewedWindow(kind: unknown): asserts kind is 'daily' | 'backfill';

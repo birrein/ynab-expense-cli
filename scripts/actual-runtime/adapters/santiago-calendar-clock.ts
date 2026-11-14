@@ -2,6 +2,7 @@ import type { CalendarClock } from '../application/get-status.ts';
 
 export const santiagoCalendarClock: CalendarClock = {
   startedAt: () => new Date().toISOString(),
+  finishedAt: () => new Date().toISOString(),
   today: () => new Intl.DateTimeFormat('en-CA', {
     timeZone: 'America/Santiago',
     year: 'numeric',

@@ -8,6 +8,7 @@ export interface StateReader {
 export interface CalendarClock {
   today(): string;
   startedAt(): string;
+  finishedAt(): string;
 }
 
 export interface StatusResult {

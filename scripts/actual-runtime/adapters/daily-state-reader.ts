@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type { DailyState } from '../../actual-daily-policy.mjs';
 import type { StateReader } from '../application/get-status.ts';
 import type { DailyStateStore, ExclusiveLock } from '../application/begin-run.ts';
+import type { JsonFileReader } from '../application/finish-run.ts';
 
 export const dailyRoot = process.env.ACTUAL_DAILY_DIR || '/Users/birrein/Actual-pilot/daily';
 export const dailyStatePath = `${dailyRoot}/state.json`;
@@ -12,6 +13,12 @@ async function readState(path: string): Promise<DailyState> {
 }
 
 export const readDailyState = (): Promise<DailyState> => readState(dailyStatePath);
+
+export const dailyReportReader: JsonFileReader = {
+  async read(path) {
+    return JSON.parse(await readFile(path as string, 'utf8')) as unknown;
+  },
+};
 
 export function createDailyStateReader(path: string = dailyStatePath): StateReader {
   return { read: () => readState(path) };

@@ -15,6 +15,13 @@ const handlers = {
     ]);
     return beginRun({ stateStore: dailyStateStore, lock: dailyWriteLock, clock: santiagoCalendarClock, idGenerator: leaseIdGenerator });
   },
+  'finish-run': async (args: readonly string[]) => {
+    const [{ finishRun }, { dailyStateStore, dailyWriteLock, dailyReportReader }] = await Promise.all([
+      import('./application/finish-run.ts'),
+      import('./adapters/daily-state-reader.ts'),
+    ]);
+    return finishRun({ args, stateStore: dailyStateStore, lock: dailyWriteLock, reportReader: dailyReportReader, clock: santiagoCalendarClock });
+  },
   status: () => getStatus({
     stateReader: createDailyStateReader(dailyStatePath),
     clock: santiagoCalendarClock,
