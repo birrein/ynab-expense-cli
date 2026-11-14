@@ -5,7 +5,6 @@ import {tmpdir} from 'node:os';
 import {join,relative} from 'node:path';
 import {spawnSync} from 'node:child_process';
 import * as actual from './actual-runtime/node_modules/@actual-app/api/dist/index.js';
-import {classifyHeldRefund,eq,hash,heldNotes,verifyHeldRefund,verifyUnrelated} from './actual-marketplace-held-refund.mjs';
 import {BUDGETS} from './actual-daily-policy.mjs';
 import {reconstructMarketplaceHeldRefund} from './actual-runtime/application/marketplace-held-refund-operations.ts';
 import {createMarketplaceHeldRefundAdapter} from './actual-runtime/adapters/marketplace-held-refund-adapter.ts';
@@ -35,9 +34,8 @@ if(baselineRoot&&candidateRoot){
 }
 
 
-const policy={classify:classifyHeldRefund,hash,equal:eq,heldNotes,verify:verifyHeldRefund,verifyUnrelated};
 const reconstructHeldRefund=(candidate,commit,dependencies)=>reconstructMarketplaceHeldRefund(candidate,commit,
-  createMarketplaceHeldRefundAdapter({...dependencies,budgets:BUDGETS,policy}));
+  createMarketplaceHeldRefundAdapter({...dependencies,budgets:BUDGETS}));
 
 test('official Actual API preserves signed sale reversals and reciprocal temporary holds through account closure',async()=>{
  const tmp=await mkdtemp(join(tmpdir(),'actual-hold-refund-'));try{
