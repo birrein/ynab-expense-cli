@@ -232,6 +232,13 @@ const verifiedLinePayment=()=>{
  const l={cashflows:{'bank:prior-line':{type:'transfer',id:old.id,counterpartId:leg.id,currency:'CLP',account:'bank',destination:'line',date:old.date,amount:old.amount,status:'registered',driveFileIds:[stmt],verifiedAt:'2026-01-01'}}};return{s,c,l};
 };
 test('verified earlier same-line repayment can be distinguished from a separate statement row',()=>{const {s,c,l}=verifiedLinePayment();assert.equal(classifyCashflow(c,s,l).action,'create')});
+test('verified line payment keeps the three ordered public rejection reasons',()=>{
+ for(const [mutate,reason] of [
+  [({c})=>c.distinctVerifiedLinePayment.statementFileId='bad','Invalid verified line payment evidence'],
+  [({s})=>s.transactions[0].amount++,'Conflicting verified line payment'],
+  [({l})=>delete l.cashflows['bank:prior-line'],'Unverified prior line payment'],
+ ]){const x=verifiedLinePayment();mutate(x);assert.deepEqual(classifyCashflow(x.c,x.s,x.l),{action:'review',reason})}
+});
 test('verified same-line repayment exception rejects stale, incomplete or conflicting evidence',()=>{
  for(const mutate of [
   ({c})=>c.distinctVerifiedLinePayment.statementFileId='bad',

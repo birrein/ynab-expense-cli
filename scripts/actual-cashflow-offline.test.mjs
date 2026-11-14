@@ -112,6 +112,46 @@ if (baselineRoot && candidateRoot) {
       account: 'origin', destination: 'other', date: '2026-09-01', amount: -1200, status: 'registered',
       backup: '/synthetic/prior-backup', verifiedAt: '2026-09-02T00:00:00Z', sourceIds: ['def'], driveFileIds: [],
     } } };
+    const verifiedLinePriorSource = 'bank:offline-verified-line-prior';
+    const verifiedLinePaymentCandidate = {
+      cashflow: true, type: 'transfer', currency: 'CLP', account: 'origin', destination: 'destination',
+      date: '2026-09-03', amount: -1200, sourceId: 'bank:offline-verified-line-payment', sourceIds: [],
+      driveFileIds: ['statement123'], evidence: 'Verified line payment origin',
+      counterpartyEvidence: 'Verified credit line account', notes: 'Credit line payment',
+      distinctVerifiedLinePayment: {
+        statementFileId: 'statement123', priorSource: verifiedLinePriorSource,
+        priorOrigin: {
+          id: 'same-origin-verified-line-prior-origin', account: 'origin', date: '2026-09-01', amount: -1200,
+          payee: 'to-destination', category: null, transfer_id: 'same-origin-verified-line-prior-leg',
+          imported_id: verifiedLinePriorSource,
+          notes: `Prior line payment\nhttps://drive.google.com/file/d/statement123/view\nsource=${verifiedLinePriorSource}`,
+        },
+        priorDestination: {
+          id: 'same-origin-verified-line-prior-leg', account: 'destination', date: '2026-09-01', amount: 1200,
+          payee: 'to-origin', category: null, transfer_id: 'same-origin-verified-line-prior-origin',
+        },
+        priorStatementDescriptor: 'Automatic amortization', newStatementDescriptor: 'Internet payment',
+        evidence: 'Statement shows two separate repayment rows on different dates.',
+      },
+    };
+    const verifiedLineAccounts = [
+      { id: 'origin', name: 'Current account', closed: false, offbudget: false },
+      { id: 'destination', name: 'Línea de Crédito BCH', closed: false, offbudget: false },
+    ];
+    const verifiedLinePayees = [
+      { id: 'to-origin', transfer_acct: 'origin' },
+      { id: 'to-destination', transfer_acct: 'destination' },
+    ];
+    const verifiedLineTransactions = [
+      verifiedLinePaymentCandidate.distinctVerifiedLinePayment.priorOrigin,
+      verifiedLinePaymentCandidate.distinctVerifiedLinePayment.priorDestination,
+    ];
+    const verifiedLineLedger = { cashflows: { [verifiedLinePriorSource]: {
+      type: 'transfer', id: 'same-origin-verified-line-prior-origin',
+      counterpartId: 'same-origin-verified-line-prior-leg', currency: 'CLP', account: 'origin',
+      destination: 'destination', date: '2026-09-01', amount: -1200, status: 'registered',
+      driveFileIds: ['statement123'], verifiedAt: '2026-09-02T00:00:00Z',
+    } } };
     const cases = [
       { name: 'preview', args: [['plan']], candidate, expected: { action: 'create', phase: 'preview' } },
       { name: 'same-origin-preview', args: [['plan']], candidate: sameOriginCandidate, accounts: sameOriginAccounts,
@@ -129,6 +169,37 @@ if (baselineRoot && candidateRoot) {
         transactions: [registeredSameOriginCandidate.distinctSameOriginTransfer.priorOrigin,
           registeredSameOriginCandidate.distinctSameOriginTransfer.priorDestination], ledger: registeredPriorLedger,
         expected: { action: 'create', phase: 'retry', auditStatus: 'registered' } },
+      { name: 'verified-line-preview', args: [['plan']], candidate: verifiedLinePaymentCandidate,
+        accounts: verifiedLineAccounts, payees: verifiedLinePayees, transactions: verifiedLineTransactions, ledger: verifiedLineLedger,
+        expected: { action: 'create', phase: 'preview' } },
+      { name: 'verified-line-apply-retry', args: [['apply', '--run-id', 'lease', '--commit'], ['apply', '--run-id', 'lease', '--commit']],
+        candidate: verifiedLinePaymentCandidate, lease: true, accounts: verifiedLineAccounts, payees: verifiedLinePayees,
+        transactions: verifiedLineTransactions, ledger: verifiedLineLedger,
+        expected: { action: 'create', phase: 'retry', auditStatus: 'registered' } },
+      { name: 'verified-line-shape-reject', args: [['plan']], candidate: {
+        ...verifiedLinePaymentCandidate,
+        distinctVerifiedLinePayment: { ...verifiedLinePaymentCandidate.distinctVerifiedLinePayment, priorSource: verifiedLinePaymentCandidate.sourceId },
+      }, accounts: verifiedLineAccounts, payees: verifiedLinePayees, transactions: verifiedLineTransactions, ledger: verifiedLineLedger,
+        expected: { action: 'review', reason: 'Invalid verified line payment evidence', phase: 'reject' } },
+      { name: 'verified-line-source-reject', args: [['plan']], candidate: {
+        ...verifiedLinePaymentCandidate,
+        distinctVerifiedLinePayment: { ...verifiedLinePaymentCandidate.distinctVerifiedLinePayment, priorSource: 'invalid-source' },
+      }, accounts: verifiedLineAccounts, payees: verifiedLinePayees, transactions: verifiedLineTransactions, ledger: verifiedLineLedger,
+        expected: { action: 'review', reason: 'Invalid verified line payment evidence', phase: 'reject' } },
+      { name: 'verified-line-conflict-reject', args: [['plan']], candidate: {
+        ...verifiedLinePaymentCandidate,
+        distinctVerifiedLinePayment: { ...verifiedLinePaymentCandidate.distinctVerifiedLinePayment,
+          priorOrigin: { ...verifiedLinePaymentCandidate.distinctVerifiedLinePayment.priorOrigin, amount: -1300 } },
+      }, accounts: verifiedLineAccounts, payees: verifiedLinePayees, transactions: verifiedLineTransactions, ledger: verifiedLineLedger,
+        expected: { action: 'review', reason: 'Conflicting verified line payment', phase: 'reject' } },
+      { name: 'verified-line-date-reject', args: [['plan']], candidate: {
+        ...verifiedLinePaymentCandidate, date: '2026-09-01',
+      }, accounts: verifiedLineAccounts, payees: verifiedLinePayees, transactions: verifiedLineTransactions, ledger: verifiedLineLedger,
+        expected: { action: 'review', reason: 'Conflicting verified line payment', phase: 'reject' } },
+      { name: 'verified-line-unverified-ledger-reject', args: [['plan']], candidate: verifiedLinePaymentCandidate,
+        accounts: verifiedLineAccounts, payees: verifiedLinePayees, transactions: verifiedLineTransactions,
+        ledger: { cashflows: { [verifiedLinePriorSource]: { ...verifiedLineLedger.cashflows[verifiedLinePriorSource], status: 'review' } } },
+        expected: { action: 'review', reason: 'Unverified prior line payment', phase: 'reject' } },
       { name: 'gmail-preview', args: [['plan']], candidate: gmailCandidate, transactions: [gmailPrior],
         payees: [{ id: 'gmail-prior-payee', name: 'Prior Merchant' }], ledger: { records: { 'abcdef0123456789': gmailRecord } },
         expected: { action: 'create', phase: 'preview' } },
@@ -189,7 +260,8 @@ if (baselineRoot && candidateRoot) {
           assert(after.events.every(event => event === 'shutdown'), `${scenario.name}: no API writes or backup`);
           assert.deepEqual(after.budget.transactions, scenario.transactions ?? [], `${scenario.name}: financial state unchanged`);
           assert.deepEqual(after.budget.payees, scenario.payees ?? [], `${scenario.name}: payees unchanged`);
-          assert.equal(after.state.cashflows, undefined, `${scenario.name}: no audit mutation`);
+          if (scenario.ledger?.cashflows) assert.deepEqual(after.state.cashflows, scenario.ledger.cashflows, `${scenario.name}: prior audit unchanged`);
+          else assert.equal(after.state.cashflows, undefined, `${scenario.name}: no audit mutation`);
           assert.deepEqual(after.backups, {}, `${scenario.name}: no backup artifact`);
         } else {
           assert.deepEqual(after.results.map(result => JSON.parse(result.stdout).action), ['create', 'existing']);
