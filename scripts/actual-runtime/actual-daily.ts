@@ -7,6 +7,14 @@ import { cleanupTemporaryClients, commandHandlers } from '../actual-daily-operat
 
 const handlers = {
   ...commandHandlers,
+  'begin-run': async () => {
+    const [{ beginRun }, { dailyStateStore, dailyWriteLock }, { leaseIdGenerator }] = await Promise.all([
+      import('./application/begin-run.ts'),
+      import('./adapters/daily-state-reader.ts'),
+      import('./adapters/lease-id-generator.ts'),
+    ]);
+    return beginRun({ stateStore: dailyStateStore, lock: dailyWriteLock, clock: santiagoCalendarClock, idGenerator: leaseIdGenerator });
+  },
   status: () => getStatus({
     stateReader: createDailyStateReader(dailyStatePath),
     clock: santiagoCalendarClock,

@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { prefixNoteTags } from './actual-note-tags.mjs';
+import { nextWindows } from './actual-runtime/domain/daily-windows.ts';
+export { nextWindows };
 export const BUDGETS = {
  CLP:{syncId:'5c58e53d-be34-4968-b944-f5b3b8b3b874',name:'Finanzas CLP'},
  USD:{syncId:'da939d35-040a-4a5a-9309-f83aa809a1c6',name:'Finanzas USD'},
@@ -315,12 +317,6 @@ export function locateCreatedTransaction(c,transactions){
  assert.equal(found.length,1,'Expected exactly one transaction for source');
  return found[0].id;
 }
-const plus=(d,n)=>{assert(dateOK(d),'Invalid checkpoint date');return new Date(Date.parse(d+'T12:00:00Z')+n*86400000).toISOString().slice(0,10);};
-export function nextWindows(today,s){
- const yesterday=plus(today,-1),dailyFrom=plus(s.dailyThrough,1),historicalFrom=plus(s.backfillThrough,1),historicalTo=[plus(s.dailyStart,-1),yesterday,plus(historicalFrom,6)].sort()[0];
- return {daily:dailyFrom<=yesterday?{from:dailyFrom,to:yesterday}:null,backfill:historicalFrom<=historicalTo?{from:historicalFrom,to:historicalTo}:null};
-}
-
 export function classifyCreditLineAccount(c,s,ledger){
  const allowed=new Set(['verifiedCreditLineAccount','currency','name','statementFileId','openingDate','evidence']);
  if(c.verifiedCreditLineAccount!==true)throw Error('Expected verified credit line');

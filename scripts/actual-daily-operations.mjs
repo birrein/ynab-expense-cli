@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, writeFile, rename, rm } from 'node:fs/promise
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
-import { dailyRoot as root, dailyStatePath as statePath, readDailyState } from './actual-runtime/adapters/daily-state-reader.ts';
+import { dailyRoot as root, dailyStatePath as statePath, readDailyState, dailyStateStore, dailyWriteLock } from './actual-runtime/adapters/daily-state-reader.ts';
 import { santiagoCalendarClock } from './actual-runtime/adapters/santiago-calendar-clock.ts';
 import { prefixNoteTags } from './actual-note-tags.mjs';
 import { amendTransactionNotes } from './actual-transaction-notes.mjs';
@@ -20,12 +20,8 @@ const readJSON=async p=>JSON.parse(await readFile(p,'utf8'));
 const json=async(p,v)=>writeFile(p,JSON.stringify(v,null,2)+'\n',{mode:0o600});
 await mkdir(root,{recursive:true,mode:0o700});
 const state=()=>readDailyState();
-async function save(s){const p=statePath+'.'+randomUUID();await json(p,s);await rename(p,statePath);}
-async function locked(fn){
- const lock=root+'/write.lock';
- await mkdir(lock,{mode:0o700}); // EEXIST is a hard stop, never silently steal a lock.
- try{return await fn();}finally{await rm(lock,{recursive:true});}
-}
+async function save(s){return dailyStateStore.writeAtomically(s);}
+const locked=fn=>dailyWriteLock.runExclusive(fn);
 async function requireRun(){const s=await state();assert(s.activeRun&&s.activeRun.id===option('--run-id'),'Run lease missing or owned by another execution');return s;}
 function assertNoPendingCrossCurrencyDebt(s){assert(!Object.values(s.crossCurrencyDebtTransfers??{}).some(x=>x?.status==='pending'),'Pending cross-currency debt transfer requires investigation');assert(!Object.values(s.transferPostingDateCorrections??{}).some(x=>x?.status==='pending'),'Pending transfer posting date correction requires investigation');assert(!Object.values(s.ownedTransferPostingDateCorrections??{}).some(x=>x?.status==='pending'),'Pending owned transfer posting date correction requires investigation');assert(!Object.values(s.incomeStatementDateCorrections??{}).some(x=>x?.status==='pending'),'Pending income statement date correction requires investigation');assert(!Object.values(s.expenseStatementDateCorrections??{}).some(x=>x?.status==='pending'),'Pending expense statement date correction requires investigation');assert(!pendingStatementCreditConflict(s),'Pending statement credit requires investigation');}
 async function connect(syncId){
@@ -465,7 +461,6 @@ async function removeFinancial(c,commit){
 }
 function withArgs(handler){return async suppliedArgs=>{args=[...suppliedArgs];return handler();};}
 export const commandHandlers={
- 'begin-run':withArgs(async()=>locked(async()=>{const s=await state();assert(!s.activeRun,'An execution is already active; inspect it before recovery');s.activeRun={id:randomUUID(),startedAt:new Date().toISOString(),windows:nextWindows(today(),s)};await save(s);return s.activeRun;})),
  'finish-run':withArgs(async()=>locked(async()=>{
   const s=await requireRun(),report=await readJSON(option('--file'));assert(Array.isArray(report.reviewed),'Explicit reviewed windows required');
   for(const kind of report.reviewed){assert(['daily','backfill'].includes(kind));const w=s.activeRun.windows[kind];assert(w,'No window for '+kind);assert(report.completeSearch===true,'Search pagination must be complete');s[kind==='daily'?'dailyThrough':'backfillThrough']=w.to;}
