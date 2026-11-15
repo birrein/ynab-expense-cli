@@ -12,6 +12,7 @@ import { validateDistinctVerifiedLinePayment } from './actual-runtime/domain/cas
 import { validateDistinctLegacyLineMatch } from './actual-runtime/domain/cashflow-legacy-line-policy.ts';
 import { validateDistinctIdenticalStatementRows } from './actual-runtime/domain/cashflow-identical-statement-rows-policy.ts';
 import { validateDistinctSameDayStatementExpense } from './actual-runtime/domain/cashflow-same-day-statement-policy.ts';
+import { validateDistinctVerifiedStatementMatches } from './actual-runtime/domain/cashflow-verified-statement-matches-policy.ts';
 const review=reason=>({action:'review',reason});
 const notes=c=>[c.notes,...(c.type==='expense'&&c.category==null?['Categoría pendiente: '+c.categoryReason]:[]),...c.sourceIds.map(x=>'https://mail.google.com/mail/u/0/#all/'+x),...(c.driveFileIds??[]).map(x=>'https://drive.google.com/file/d/'+x+'/view'),'source='+c.sourceId].filter(Boolean).join('\n');
 export function pendingInterestSourceConflict(candidate,ledger){const encoded=JSON.stringify(candidate);return Object.values(ledger.distinctInterestIntents??{}).some(a=>a?.status==='pending'&&a.candidate&&[a.candidate.sourceId,...(a.candidate.sourceIds??[])].some(id=>typeof id==='string'&&id&&encoded.includes(id)));}
@@ -37,16 +38,7 @@ export function classifyCashflow(c,s,ledger={},readbackId=null){
   const validation=validateDistinctSameDayStatementExpense(c,s,ledger);if(validation.action==='review')return validation;
  }
  if(Object.hasOwn(c,'distinctVerifiedStatementMatches')){
-  const d=c.distinctVerifiedStatementMatches,fields=['statementFileId','newStatementDescriptor','evidence','matches'];
-  if(c.type!=='expense'||!Number.isFinite(Date.parse(c.date))||new Date(c.date+'T12:00:00Z').toISOString().slice(0,10)!==c.date||!d||typeof d!=='object'||Array.isArray(d)||Object.keys(d).length!==fields.length||Object.keys(d).some(k=>!fields.includes(k))||!(c.driveFileIds??[]).includes(d.statementFileId)||typeof d.evidence!=='string'||!d.evidence.trim()||typeof d.newStatementDescriptor!=='string'||normalizedPayee(d.newStatementDescriptor)!==normalizedPayee(c.payeeName)||!Array.isArray(d.matches)||d.matches.length<2)return review('Invalid verified statement match evidence');
-  const ids=new Set(),sources=new Set(),descriptors=new Set([normalizedPayee(d.newStatementDescriptor)]);
-  for(const row of d.matches){
-   if(!row||typeof row!=='object'||Array.isArray(row)||Object.keys(row).length!==2||!Object.hasOwn(row,'transaction')||typeof row.statementDescriptor!=='string')return review('Invalid verified statement row');
-   const t=row.transaction,old=s.transactions.find(x=>x.id===t?.id),p=s.payees.find(x=>x.id===t?.payee&&!x.transfer_acct),descriptor=normalizedPayee(row.statementDescriptor),src=ledger.cashflows?.[t?.imported_id];
-   if(!t||typeof t.id!=='string'||!t.id||!old||!isDeepStrictEqual(old,t)||typeof t.date!=='string'||!/^\d{4}-\d\d-\d\d$/.test(t.date)||!Number.isFinite(Date.parse(t.date))||new Date(t.date+'T12:00:00Z').toISOString().slice(0,10)!==t.date||t.date===c.date||t.account!==c.account||t.amount!==c.amount||t.transfer_id||t.is_parent||t.is_child||t.parent_id||t.schedule||t.tombstone||t.subtransactions?.length||typeof t.imported_id!=='string'||!/^bank:[A-Za-z0-9:_-]+$/.test(t.imported_id)||t.imported_id===c.sourceId||!p?.name||descriptor.length<6||!normalizedPayee(p.name).startsWith(descriptor)||descriptors.has(descriptor)||ids.has(t.id)||sources.has(t.imported_id)||!String(t.notes??'').split('\n').includes('https://drive.google.com/file/d/'+d.statementFileId+'/view')||!String(t.notes??'').split('\n').includes('source='+t.imported_id))return review('Conflicting verified statement row');
-   if(!src||src.type!=='expense'||src.id!==t.id||src.currency!==c.currency||src.account!==c.account||src.date!==t.date||src.amount!==t.amount||(src.category??null)!==(t.category??null)||!['registered','review'].includes(src.status)||!src.verifiedAt||!Array.isArray(src.driveFileIds)||!src.driveFileIds.includes(d.statementFileId)||!Array.isArray(src.sourceIds??[])||(src.sourceIds??[]).some(id=>c.sourceIds.includes(id)))return review('Unverified prior statement source');
-   ids.add(t.id);sources.add(t.imported_id);descriptors.add(descriptor);
-  }
+  const validation=validateDistinctVerifiedStatementMatches(c,s,ledger);if(validation.action==='review')return validation;
  }
  if(Object.hasOwn(c,'distinctAnnotatedLegacyRows')){
   const d=c.distinctAnnotatedLegacyRows,fields=['statementFileId','existingStatementDate','existingStatementDescriptor','newStatementDescriptor','existingTransaction','evidence'];

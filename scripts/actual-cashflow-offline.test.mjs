@@ -178,6 +178,52 @@ if (baselineRoot && candidateRoot) {
         } } },
       };
     };
+    const verifiedStatementFixture = () => {
+      const prior = (id, date, payee, descriptor) => ({
+        id, account: 'account', date, amount: candidate.amount, payee, category: 'expense',
+        imported_id: `bank:${id}`,
+        notes: `Prior purchase\nhttps://drive.google.com/file/d/statement123/view\nsource=bank:${id}`,
+        transfer_id: null, is_parent: false, is_child: false,
+      });
+      const first = prior('verified-prior-one', '2026-08-29', 'verified-one', 'Prior merchant one');
+      const second = prior('verified-prior-two', '2026-08-30', 'verified-two', 'Prior merchant two');
+      const ledger = { cashflows: Object.fromEntries([first, second].map(transaction => [transaction.imported_id, {
+        type: 'expense', id: transaction.id, currency: candidate.currency, account: transaction.account,
+        date: transaction.date, amount: transaction.amount, category: transaction.category,
+        status: 'registered', driveFileIds: ['statement123'], sourceIds: [], verifiedAt: '2026-09-03T00:00:00Z',
+      }])) };
+      return {
+        candidate: {
+          ...candidate, sourceId: 'bank:offline-verified-statement', category: null, categoryReason: 'Items unknown',
+          distinctVerifiedStatementMatches: {
+            statementFileId: 'statement123', newStatementDescriptor: candidate.payeeName,
+            evidence: 'Complete statement identifies three distinct merchant rows.',
+            matches: [
+              { statementDescriptor: 'Prior merchant one', transaction: structuredClone(first) },
+              { statementDescriptor: 'Prior merchant two', transaction: structuredClone(second) },
+            ],
+          },
+        }, transactions: [first, second],
+        payees: [
+          { id: 'verified-one', name: 'Prior merchant one' },
+          { id: 'verified-two', name: 'Prior merchant two' },
+        ], ledger,
+      };
+    };
+    const verifiedStatement = verifiedStatementFixture();
+    const verifiedStatementCategorized = verifiedStatementFixture();
+    verifiedStatementCategorized.candidate.category = 'expense';
+    delete verifiedStatementCategorized.candidate.categoryReason;
+    const verifiedStatementInvalid = verifiedStatementFixture();
+    verifiedStatementInvalid.candidate.distinctVerifiedStatementMatches.evidence = '';
+    const verifiedStatementInvalidRow = verifiedStatementFixture();
+    verifiedStatementInvalidRow.candidate.distinctVerifiedStatementMatches.matches[0] = {
+      transaction: {}, statementDescriptor: 4,
+    };
+    const verifiedStatementConflict = verifiedStatementFixture();
+    verifiedStatementConflict.candidate.distinctVerifiedStatementMatches.matches[0].transaction.amount += 1;
+    const verifiedStatementUnverified = verifiedStatementFixture();
+    verifiedStatementUnverified.ledger.cashflows['bank:verified-prior-one'].status = 'pending';
     const sameDayRegistered = sameDayFixture();
     const sameDayReview = sameDayFixture({ priorCategory: null, priorStatus: 'review', candidateCategory: null });
     const sameDayInvalidEvidence = sameDayFixture();
@@ -309,6 +355,28 @@ if (baselineRoot && candidateRoot) {
       } },
     };
     const cases = [
+      { name: 'verified-statement-categorized-preview', args: [['plan']], candidate: verifiedStatementCategorized.candidate,
+        transactions: verifiedStatementCategorized.transactions, payees: verifiedStatementCategorized.payees, ledger: verifiedStatementCategorized.ledger,
+        expected: { action: 'create', phase: 'preview', label: null } },
+      { name: 'verified-statement-preview', args: [['plan']], candidate: verifiedStatement.candidate,
+        transactions: verifiedStatement.transactions, payees: verifiedStatement.payees, ledger: verifiedStatement.ledger,
+        expected: { action: 'create', phase: 'preview', label: 'Actual/Review' } },
+      { name: 'verified-statement-apply-retry', args: [['apply', '--run-id', 'lease', '--commit'], ['apply', '--run-id', 'lease', '--commit']],
+        candidate: verifiedStatement.candidate, lease: true, transactions: verifiedStatement.transactions,
+        payees: verifiedStatement.payees, ledger: verifiedStatement.ledger,
+        expected: { action: 'create', phase: 'retry', auditStatus: 'review', label: 'Actual/Review' } },
+      { name: 'verified-statement-invalid-evidence', args: [['plan']], candidate: verifiedStatementInvalid.candidate,
+        transactions: verifiedStatementInvalid.transactions, payees: verifiedStatementInvalid.payees, ledger: verifiedStatementInvalid.ledger,
+        expected: { action: 'review', reason: 'Invalid verified statement match evidence', phase: 'reject' } },
+      { name: 'verified-statement-invalid-row', args: [['plan']], candidate: verifiedStatementInvalidRow.candidate,
+        transactions: verifiedStatementInvalidRow.transactions, payees: verifiedStatementInvalidRow.payees, ledger: verifiedStatementInvalidRow.ledger,
+        expected: { action: 'review', reason: 'Invalid verified statement row', phase: 'reject' } },
+      { name: 'verified-statement-conflict', args: [['plan']], candidate: verifiedStatementConflict.candidate,
+        transactions: verifiedStatementConflict.transactions, payees: verifiedStatementConflict.payees, ledger: verifiedStatementConflict.ledger,
+        expected: { action: 'review', reason: 'Conflicting verified statement row', phase: 'reject' } },
+      { name: 'verified-statement-unverified', args: [['plan']], candidate: verifiedStatementUnverified.candidate,
+        transactions: verifiedStatementUnverified.transactions, payees: verifiedStatementUnverified.payees, ledger: verifiedStatementUnverified.ledger,
+        expected: { action: 'review', reason: 'Unverified prior statement source', phase: 'reject' } },
       { name: 'legacy-draw-plan', args: [['plan']], candidate: legacyDraw.candidate, accounts: legacyDraw.accounts,
         payees: legacyDraw.payees, transactions: legacyDraw.transactions, expected: { action: 'create', phase: 'preview' } },
       { name: 'legacy-draw-apply-retry', args: [['apply', '--run-id', 'lease', '--commit'], ['apply', '--run-id', 'lease', '--commit']],
