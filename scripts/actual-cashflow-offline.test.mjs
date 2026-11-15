@@ -405,7 +405,45 @@ if (baselineRoot && candidateRoot) {
         sourceAccount: 'card', destinationAccount: 'newcard', legacyLineMappings: [migrationMapping],
       } },
     };
+    const verifiedIncomePrior = {
+      id: 'income-prior', account: 'account', date: '2026-08-30', amount: 200, payee: 'interest-payee',
+      category: 'income', imported_id: 'bank:interest:11111111',
+      notes: 'Interest\nhttps://drive.google.com/file/d/statement123/view\nsource=bank:interest:11111111',
+    };
+    const verifiedIncomeCandidate = {
+      cashflow: true, type: 'income', currency: 'CLP', account: 'account', date: '2026-09-01', amount: 200,
+      sourceId: 'bank:interest:22222222', sourceIds: [], driveFileIds: ['statement123'],
+      evidence: 'Verified statement and independent bank row.', notes: 'Interest', category: 'income', payeeName: 'Interest',
+      distinctVerifiedStatementIncome: {
+        evidence: 'Two distinct statement rows independently verified.',
+        matches: [{ transaction: structuredClone(verifiedIncomePrior), statementFileId: 'statement123' }],
+      },
+    };
+    const verifiedIncomeLedger = { cashflows: { 'bank:interest:11111111': {
+      type: 'income', id: verifiedIncomePrior.id, currency: 'CLP', account: 'account', date: verifiedIncomePrior.date,
+      amount: 200, category: 'income', status: 'registered', driveFileIds: ['statement123'], sourceIds: [], verifiedAt: '2026-09-02T00:00:00Z',
+    } } };
     const cases = [
+      { name: 'verified-income-preview', args: [['plan']], candidate: verifiedIncomeCandidate,
+        categories: [{ id: 'expense', is_income: false }, { id: 'income', is_income: true, hidden: false }],
+        transactions: [verifiedIncomePrior], payees: [{ id: 'interest-payee', name: 'Interest' }], ledger: verifiedIncomeLedger,
+        expected: { action: 'create', phase: 'preview' } },
+      { name: 'verified-income-apply-retry', args: [['apply', '--run-id', 'lease', '--commit'], ['apply', '--run-id', 'lease', '--commit']],
+        candidate: verifiedIncomeCandidate, lease: true,
+        categories: [{ id: 'expense', is_income: false }, { id: 'income', is_income: true, hidden: false }],
+        transactions: [verifiedIncomePrior], payees: [{ id: 'interest-payee', name: 'Interest' }], ledger: verifiedIncomeLedger,
+        expected: { action: 'create', phase: 'retry', auditStatus: 'registered' } },
+      { name: 'verified-income-pending-intent-reject', args: [['plan']], candidate: verifiedIncomeCandidate,
+        categories: [{ id: 'expense', is_income: false }, { id: 'income', is_income: true, hidden: false }],
+        transactions: [verifiedIncomePrior], payees: [{ id: 'interest-payee', name: 'Interest' }],
+        state: { distinctInterestIntents: { [verifiedIncomeCandidate.sourceId]: { status: 'pending', candidate: {} } } },
+        ledger: verifiedIncomeLedger,
+        expected: { action: 'review', reason: 'Pending interest intent requires investigation', phase: 'reject' } },
+      { name: 'verified-income-record-source-owner-reject', args: [['plan']], candidate: verifiedIncomeCandidate,
+        categories: [{ id: 'expense', is_income: false }, { id: 'income', is_income: true, hidden: false }],
+        transactions: [verifiedIncomePrior], payees: [{ id: 'interest-payee', name: 'Interest' }],
+        ledger: { ...verifiedIncomeLedger, records: { [verifiedIncomeCandidate.sourceId]: { transactionId: 'other' } } },
+        expected: { action: 'review', reason: 'Income source claimed by record', phase: 'reject' } },
       { name: 'verified-statement-categorized-preview', args: [['plan']], candidate: verifiedStatementCategorized.candidate,
         transactions: verifiedStatementCategorized.transactions, payees: verifiedStatementCategorized.payees, ledger: verifiedStatementCategorized.ledger,
         expected: { action: 'create', phase: 'preview', label: null } },
@@ -790,7 +828,7 @@ async function runScenario(tree, root, scenario) {
   };
   const budget = {
     accounts: scenario.accounts ?? [{ id: 'account', closed: false, offbudget: false }],
-    categories: [{ id: 'expense', is_income: false, hidden: false }], payees: scenario.payees ?? [],
+    categories: scenario.categories ?? [{ id: 'expense', is_income: false, hidden: false }], payees: scenario.payees ?? [],
     transactions: scenario.transactions ?? [], rules: [], schedules: [],
     balances: Object.fromEntries((scenario.accounts ?? [{ id: 'account' }]).map(account => [account.id, scenario.balances ?? 0])),
   };
