@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { dailyRoot as root, readDailyState, dailyStateStore } from './actual-runtime/adapters/daily-state-reader.ts';
 import { santiagoCalendarClock } from './actual-runtime/adapters/santiago-calendar-clock.ts';
 import { prefixNoteTags } from './actual-note-tags.mjs';
+import { correctPostingDates } from './actual-runtime/adapters/transfer-posting-date-adapter.ts';
 import { amendTransactionNotes } from './actual-transaction-notes.mjs';
 import { amendHistoricalTag } from './actual-historical-tags.mjs';
 import { pendingStatementCreditConflict, reservedStatementCreditConflict } from './actual-runtime/domain/statement-credit-policy.ts';
@@ -130,7 +131,7 @@ async function financial(c,commit){
  if(Object.hasOwn(c,'confirmedTwinSplitDedup'))return (await import('./actual-twin-split-dedup.mjs')).retireTwinSplitDedup(c,commit,{connect,snapshot,backup,requireRun,readState:state,save,json});
  if(Object.hasOwn(c,'historicalAggregateTransferReplacement'))return (await import('./actual-aggregate-replacement.mjs')).replaceAggregateTransfer(c,commit,{connect,snapshot,backup,requireRun,readState:state,save,json});
  if(Object.hasOwn(c,'historicalTransferDateCorrection'))return (await import('./actual-transfer-date.mjs')).correctTransferDate(c,commit,{connect,snapshot,backup,requireRun,readState:state,save,json});
- if(Object.hasOwn(c,'historicalTransferPostingDates'))return (await import('./actual-transfer-posting-dates.mjs')).correctPostingDates(c,commit,{connect,snapshot,backup,requireRun,readState:state,save,json,expectedPlan:option('--expected-plan'),readDashboard:async api=>(await api.runQuery(api.q('dashboard').select('*'))).data});
+ if(Object.hasOwn(c,'historicalTransferPostingDates'))return correctPostingDates(c,commit,{connect,snapshot,backup,requireRun,readState:state,save,json,expectedPlan:option('--expected-plan'),readDashboard:async api=>(await api.runQuery(api.q('dashboard').select('*'))).data});
  if(Object.hasOwn(c,'ownedTransferPostingDate')){const [{correctOwnedPostingDate},{createOwnedPostingDateAdapter}]=await Promise.all([import('./actual-runtime/application/owned-transfer-posting-date-operations.ts'),import('./actual-runtime/adapters/owned-transfer-posting-date-adapter.ts')]);return correctOwnedPostingDate(c,commit,createOwnedPostingDateAdapter({budgets:BUDGETS,connect,snapshot,backup,requireRun,readState:state,save,json,expectedPlan:option('--expected-plan'),readDashboard:async api=>(await api.runQuery(api.q('dashboard').select('*'))).data,equal}));}
  if(Object.hasOwn(c,'historicalIncomeStatementDate')||Object.hasOwn(c,'historicalExpenseStatementDate'))return (await import('./actual-historical-income-date.mjs')).correctIncomeDate(c,commit,{connect,snapshot,backup,requireRun,readState:state,save,json,expectedPlan:option('--expected-plan'),readDashboard:async api=>(await api.runQuery(api.q('dashboard').select('*'))).data});
  if(Object.hasOwn(c,'historicalTransferOriginCorrection'))return (await import('./actual-transfer-origin.mjs')).correctTransferOrigin(c,commit,{connect,snapshot,backup,requireRun,readState:state,save,json});

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {classifyPostingDates, correctPostingDates} from './actual-transfer-posting-dates.mjs';
+import {classifyPostingDates} from './actual-transfer-posting-dates.mjs';
+import {correctPostingDates} from './actual-runtime/adapters/transfer-posting-date-adapter.ts';
 
 const origin={id:'origin',account:'checking',date:'2024-12-02',amount:-150000000,payee:'to-card',transfer_id:'destination',notes:null};
 const destination={id:'destination',account:'card',date:'2024-12-02',amount:150000000,payee:'to-checking',transfer_id:'origin',notes:null};
