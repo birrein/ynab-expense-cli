@@ -53,6 +53,29 @@ if (baselineRoot && candidateRoot) {
         matches: [{ statementDate: rowsPrior.date, transaction: rowsPrior }],
       },
     };
+    const annotatedLegacyFixture = () => {
+      const prior = {
+        id: 'annotated-prior', account: 'account', date: '2026-08-29', amount: candidate.amount,
+        payee: null, category: 'expense', notes: 'Prior purchase on trip', imported_id: null,
+      };
+      const evidence = {
+        statementFileId: 'statement123', existingStatementDate: prior.date,
+        existingStatementDescriptor: 'Old Merchant', newStatementDescriptor: 'Offline merchant',
+        existingTransaction: structuredClone(prior), evidence: 'Separate rows confirmed against the annotated entry.',
+      };
+      return {
+        candidate: {
+          ...candidate, sourceId: 'bank:offline-annotated-legacy', category: null,
+          categoryReason: 'Items unknown', payeeName: 'Offline merchant',
+          distinctAnnotatedLegacyRows: evidence,
+        }, transactions: [prior], payees: [{ id: 'annotated-payee', name: 'Offline merchant' }],
+      };
+    };
+    const annotatedLegacy = annotatedLegacyFixture();
+    const annotatedLegacyInvalid = annotatedLegacyFixture();
+    annotatedLegacyInvalid.candidate.distinctAnnotatedLegacyRows.statementFileId = 'missing';
+    const annotatedLegacyConflict = annotatedLegacyFixture();
+    annotatedLegacyConflict.transactions[0].notes = 'Changed legacy notes';
     const identicalRowsFixture = ({ otherMerchant = false, category = null, sourceIds = [] } = {}) => {
       const priorSource = 'bank:offline-identical:row1of2';
       const prior = {
@@ -495,6 +518,18 @@ if (baselineRoot && candidateRoot) {
       { name: 'rows-stale', args: [['plan']], candidate: rowsCandidate,
         transactions: [{ ...rowsPrior, date: '2026-09-03' }], payees: [{ id: 'rows-payee', name: 'Rows Merchant' }],
         expected: { action: 'review', reason: 'Conflicting distinct statement row', phase: 'reject' } },
+      { name: 'annotated-legacy-preview', args: [['plan']], candidate: annotatedLegacy.candidate,
+        transactions: annotatedLegacy.transactions, payees: annotatedLegacy.payees,
+        expected: { action: 'create', phase: 'preview', label: 'Actual/Review' } },
+      { name: 'annotated-legacy-apply-retry', args: [['apply', '--run-id', 'lease', '--commit'], ['apply', '--run-id', 'lease', '--commit']],
+        candidate: annotatedLegacy.candidate, lease: true, transactions: annotatedLegacy.transactions, payees: annotatedLegacy.payees,
+        expected: { action: 'create', phase: 'retry', auditStatus: 'review', label: 'Actual/Review' } },
+      { name: 'annotated-legacy-invalid-evidence-reject', args: [['plan']], candidate: annotatedLegacyInvalid.candidate,
+        transactions: annotatedLegacyInvalid.transactions, payees: annotatedLegacyInvalid.payees,
+        expected: { action: 'review', reason: 'Invalid annotated legacy statement evidence', phase: 'reject' } },
+      { name: 'annotated-legacy-conflicting-expense-reject', args: [['plan']], candidate: annotatedLegacyConflict.candidate,
+        transactions: annotatedLegacyConflict.transactions, payees: annotatedLegacyConflict.payees,
+        expected: { action: 'review', reason: 'Conflicting annotated legacy statement expense', phase: 'reject' } },
       { name: 'identical-categorized-preview', args: [['plan']], candidate: identicalCategorized.candidate,
         transactions: identicalCategorized.transactions, payees: identicalCategorized.payees, ledger: identicalCategorized.ledger,
         expected: { action: 'create', phase: 'preview', label: null } },

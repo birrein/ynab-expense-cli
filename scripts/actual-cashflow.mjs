@@ -13,6 +13,7 @@ import { validateDistinctLegacyLineMatch } from './actual-runtime/domain/cashflo
 import { validateDistinctIdenticalStatementRows } from './actual-runtime/domain/cashflow-identical-statement-rows-policy.ts';
 import { validateDistinctSameDayStatementExpense } from './actual-runtime/domain/cashflow-same-day-statement-policy.ts';
 import { validateDistinctVerifiedStatementMatches } from './actual-runtime/domain/cashflow-verified-statement-matches-policy.ts';
+import { validateDistinctAnnotatedLegacyRows } from './actual-runtime/domain/cashflow-annotated-legacy-rows-policy.ts';
 const review=reason=>({action:'review',reason});
 const notes=c=>[c.notes,...(c.type==='expense'&&c.category==null?['Categoría pendiente: '+c.categoryReason]:[]),...c.sourceIds.map(x=>'https://mail.google.com/mail/u/0/#all/'+x),...(c.driveFileIds??[]).map(x=>'https://drive.google.com/file/d/'+x+'/view'),'source='+c.sourceId].filter(Boolean).join('\n');
 export function pendingInterestSourceConflict(candidate,ledger){const encoded=JSON.stringify(candidate);return Object.values(ledger.distinctInterestIntents??{}).some(a=>a?.status==='pending'&&a.candidate&&[a.candidate.sourceId,...(a.candidate.sourceIds??[])].some(id=>typeof id==='string'&&id&&encoded.includes(id)));}
@@ -41,10 +42,7 @@ export function classifyCashflow(c,s,ledger={},readbackId=null){
   const validation=validateDistinctVerifiedStatementMatches(c,s,ledger);if(validation.action==='review')return validation;
  }
  if(Object.hasOwn(c,'distinctAnnotatedLegacyRows')){
-  const d=c.distinctAnnotatedLegacyRows,fields=['statementFileId','existingStatementDate','existingStatementDescriptor','newStatementDescriptor','existingTransaction','evidence'];
-  if(c.type!=='expense'||!Number.isFinite(Date.parse(c.date))||new Date(c.date+'T12:00:00Z').toISOString().slice(0,10)!==c.date||!d||typeof d!=='object'||Array.isArray(d)||Object.keys(d).length!==fields.length||Object.keys(d).some(k=>!fields.includes(k))||typeof d.evidence!=='string'||!d.evidence.trim()||!(c.driveFileIds??[]).includes(d.statementFileId)||typeof d.existingStatementDescriptor!=='string'||!d.existingStatementDescriptor.trim()||typeof d.newStatementDescriptor!=='string'||!d.newStatementDescriptor.trim()||normalizedPayee(d.existingStatementDescriptor)===normalizedPayee(d.newStatementDescriptor)||normalizedPayee(d.newStatementDescriptor)!==normalizedPayee(c.payeeName)||payeeAction!=='existing')return review('Invalid annotated legacy statement evidence');
-  const t=d.existingTransaction,old=s.transactions.find(x=>x.id===t?.id),dt=d.existingStatementDate;
-  if(typeof dt!=='string'||!/^\d{4}-\d\d-\d\d$/.test(dt)||!Number.isFinite(Date.parse(dt))||new Date(dt+'T12:00:00Z').toISOString().slice(0,10)!==dt||dt===c.date||!t||typeof t.id!=='string'||!t.id||!old||!isDeepStrictEqual(old,t)||t.date!==dt||t.account!==c.account||t.amount!==c.amount||t.payee||!t.category||!s.categories.some(x=>x.id===t.category&&!x.is_income)||typeof t.notes!=='string'||!/[\p{L}]{3}/u.test(t.notes)||t.imported_id||t.transfer_id||t.is_parent||t.is_child||t.parent_id||t.schedule||t.reconciled||t.tombstone||t.subtransactions?.length)return review('Conflicting annotated legacy statement expense');
+  const validation=validateDistinctAnnotatedLegacyRows(c,s,payeeAction);if(validation.action==='review')return validation;
  }
  if(Object.hasOwn(c,'distinctLegacyStatementExpense')){
   const d=c.distinctLegacyStatementExpense,fields=['statementFileId','existingReceiptId','newStatementDescriptor','existingStatementDescriptor','existingTransaction','evidence'];
