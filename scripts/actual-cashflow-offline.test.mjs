@@ -204,6 +204,41 @@ if (baselineRoot && candidateRoot) {
       sameOriginCandidate.distinctSameOriginTransfer.priorOrigin,
       sameOriginCandidate.distinctSameOriginTransfer.priorDestination,
     ];
+    const distinctTransferCandidate = (variant) => ({
+      ...sameOriginCandidate, sourceId: `bank:offline-distinct-${variant}`, sourceIds: ['abc123'],
+      driveFileIds: ['statement123', 'recipient123'], destination: 'destination', date: '2026-09-03',
+      ...(variant === 'statement' ? { sourceIds: [], distinctStatementTransfer: {
+        existingOriginId: 'same-origin-distinct-prior-origin', existingDestinationId: 'same-origin-distinct-prior-leg',
+        existingSourceId: 'def123', existingStatementDate: '2026-09-01', statementFileId: 'statement123',
+        evidence: 'Statement confirms separate historical transfer rows.',
+      } } : { distinctTransfer: {
+        existingOriginId: 'same-origin-distinct-prior-origin', existingDestinationId: 'same-origin-distinct-prior-leg',
+        existingSourceIds: ['def123'], statementFileId: 'statement123',
+        evidence: 'Source records confirm separate historical transfer rows.',
+      } }),
+    });
+    const distinctTransferPair = (date, sourceId) => [
+      { id: 'same-origin-distinct-prior-origin', account: 'other', date, amount: -1200, payee: 'to-destination',
+        category: null, transfer_id: 'same-origin-distinct-prior-leg', notes: `Prior transfer source=${sourceId}` },
+      { id: 'same-origin-distinct-prior-leg', account: 'destination', date, amount: 1200, payee: 'to-other',
+        category: null, transfer_id: 'same-origin-distinct-prior-origin', notes: `Prior transfer source=${sourceId}` },
+    ];
+    const distinctStatementCandidate = distinctTransferCandidate('statement');
+    const distinctTransferPlainCandidate = distinctTransferCandidate('plain');
+    const distinctStatementTransactions = distinctTransferPair('2026-09-02', 'def123');
+    const distinctTransferTransactions = distinctTransferPair('2026-09-03', 'unused');
+    const distinctTransferAccounts = sameOriginAccounts;
+    const distinctTransferPayees = sameOriginPayees;
+    delete distinctStatementCandidate.distinctSameOriginTransfer;
+    delete distinctTransferPlainCandidate.distinctSameOriginTransfer;
+    const distinctStatementInvalid = structuredClone(distinctStatementCandidate);
+    distinctStatementInvalid.distinctStatementTransfer.evidence = '';
+    const distinctStatementConflict = distinctTransferPair('2026-09-02', 'def123');
+    distinctStatementConflict[0].amount++;
+    const distinctTransferInvalid = structuredClone(distinctTransferPlainCandidate);
+    distinctTransferInvalid.distinctTransfer.existingSourceIds = ['def123', 'def123'];
+    const distinctTransferConflict = distinctTransferPair('2026-09-03', 'unused');
+    distinctTransferConflict[0].amount++;
     const sameDayFixture = ({ priorCategory = 'expense', priorStatus = 'registered', candidateCategory = 'expense' } = {}) => {
       const priorSource = 'bank:offline-same-day-prior';
       const prior = {
@@ -505,6 +540,30 @@ if (baselineRoot && candidateRoot) {
       { name: 'legacy-line-extra-match', args: [['plan']], candidate: legacyDraw.candidate, accounts: legacyDraw.accounts,
         payees: legacyDraw.payees, transactions: [...legacyDraw.transactions, { id: 'extra', account: 'bank', date: '2026-09-02', amount: 1200 }],
         expected: { action: 'review', reason: 'Legacy line evidence does not cover all matches', phase: 'reject' } },
+      { name: 'distinct-statement-transfer-preview', args: [['plan']], candidate: distinctStatementCandidate,
+        accounts: distinctTransferAccounts, payees: distinctTransferPayees, transactions: distinctStatementTransactions,
+        expected: { action: 'create', phase: 'preview' } },
+      { name: 'distinct-statement-transfer-apply-retry', args: [['apply', '--run-id', 'lease', '--commit'], ['apply', '--run-id', 'lease', '--commit']],
+        candidate: distinctStatementCandidate, lease: true, accounts: distinctTransferAccounts, payees: distinctTransferPayees,
+        transactions: distinctStatementTransactions, expected: { action: 'create', phase: 'retry', auditStatus: 'registered' } },
+      { name: 'distinct-statement-transfer-invalid-evidence', args: [['plan']], candidate: distinctStatementInvalid,
+        accounts: distinctTransferAccounts, payees: distinctTransferPayees, transactions: distinctStatementTransactions,
+        expected: { action: 'review', reason: 'Invalid distinct statement transfer evidence', phase: 'reject' } },
+      { name: 'distinct-statement-transfer-conflicting-pair', args: [['plan']], candidate: distinctStatementCandidate,
+        accounts: distinctTransferAccounts, payees: distinctTransferPayees, transactions: distinctStatementConflict,
+        expected: { action: 'review', reason: 'Conflicting distinct statement transfer pair', phase: 'reject' } },
+      { name: 'distinct-transfer-preview', args: [['plan']], candidate: distinctTransferPlainCandidate,
+        accounts: distinctTransferAccounts, payees: distinctTransferPayees, transactions: distinctTransferTransactions,
+        expected: { action: 'create', phase: 'preview' } },
+      { name: 'distinct-transfer-apply-retry', args: [['apply', '--run-id', 'lease', '--commit'], ['apply', '--run-id', 'lease', '--commit']],
+        candidate: distinctTransferPlainCandidate, lease: true, accounts: distinctTransferAccounts, payees: distinctTransferPayees,
+        transactions: distinctTransferTransactions, expected: { action: 'create', phase: 'retry', auditStatus: 'registered' } },
+      { name: 'distinct-transfer-invalid-evidence', args: [['plan']], candidate: distinctTransferInvalid,
+        accounts: distinctTransferAccounts, payees: distinctTransferPayees, transactions: distinctTransferTransactions,
+        expected: { action: 'review', reason: 'Invalid distinct transfer evidence', phase: 'reject' } },
+      { name: 'distinct-transfer-conflicting-pair', args: [['plan']], candidate: distinctTransferPlainCandidate,
+        accounts: distinctTransferAccounts, payees: distinctTransferPayees, transactions: distinctTransferConflict,
+        expected: { action: 'review', reason: 'Conflicting distinct transfer pair', phase: 'reject' } },
       { name: 'preview', args: [['plan']], candidate, expected: { action: 'create', phase: 'preview' } },
       { name: 'same-origin-preview', args: [['plan']], candidate: sameOriginCandidate, accounts: sameOriginAccounts,
         payees: sameOriginPayees, transactions: sameOriginTransactions, expected: { action: 'create', phase: 'preview' } },

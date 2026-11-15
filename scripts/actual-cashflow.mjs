@@ -16,6 +16,7 @@ import { validateDistinctVerifiedStatementMatches } from './actual-runtime/domai
 import { validateDistinctAnnotatedLegacyRows } from './actual-runtime/domain/cashflow-annotated-legacy-rows-policy.ts';
 import { validateDistinctLegacyStatementExpense } from './actual-runtime/domain/cashflow-legacy-statement-expense-policy.ts';
 import { validateDistinctVerifiedStatementIncome } from './actual-runtime/domain/cashflow-verified-statement-income-policy.ts';
+import { validateDistinctStatementTransfer, validateDistinctTransfer } from './actual-runtime/domain/cashflow-transfer-evidence-policy.ts';
 const review=reason=>({action:'review',reason});
 const notes=c=>[c.notes,...(c.type==='expense'&&c.category==null?['Categoría pendiente: '+c.categoryReason]:[]),...c.sourceIds.map(x=>'https://mail.google.com/mail/u/0/#all/'+x),...(c.driveFileIds??[]).map(x=>'https://drive.google.com/file/d/'+x+'/view'),'source='+c.sourceId].filter(Boolean).join('\n');
 export function pendingInterestSourceConflict(candidate,ledger){const encoded=JSON.stringify(candidate);return Object.values(ledger.distinctInterestIntents??{}).some(a=>a?.status==='pending'&&a.candidate&&[a.candidate.sourceId,...(a.candidate.sourceIds??[])].some(id=>typeof id==='string'&&id&&encoded.includes(id)));}
@@ -60,16 +61,10 @@ export function classifyCashflow(c,s,ledger={},readbackId=null){
  }
 
  if(Object.hasOwn(c,'distinctStatementTransfer')){
-  const d=c.distinctStatementTransfer,allowed=['existingOriginId','existingDestinationId','existingSourceId','existingStatementDate','statementFileId','evidence'];
-  if(c.type!=='transfer'||!d||typeof d!=='object'||Array.isArray(d)||Object.keys(d).some(k=>!allowed.includes(k))||typeof d.existingOriginId!=='string'||!d.existingOriginId||typeof d.existingDestinationId!=='string'||!d.existingDestinationId||typeof d.evidence!=='string'||!d.evidence.trim()||typeof d.existingSourceId!=='string'||!/^[a-f0-9]+$/.test(d.existingSourceId)||c.sourceIds.includes(d.existingSourceId)||!/^\d{4}-\d\d-\d\d$/.test(d.existingStatementDate)||(!Number.isFinite(Date.parse(d.existingStatementDate))||new Date(d.existingStatementDate+'T12:00:00Z').toISOString().slice(0,10)!==d.existingStatementDate)||(c.driveFileIds??[]).length<2||!(c.driveFileIds??[]).includes(d.statementFileId))return review('Invalid distinct statement transfer evidence');
-  const prior=s.transactions.find(t=>t.id===d.existingOriginId),leg=s.transactions.find(t=>t.id===d.existingDestinationId);
-  if(!prior||!leg||prior.id===leg.id||prior.account===c.account||prior.account===c.destination||!active(prior.account)||prior.date!==leg.date||prior.date===c.date||Math.abs(Date.parse(prior.date)-Date.parse(d.existingStatementDate))>86400000||d.existingStatementDate===c.date||prior.amount!==c.amount||leg.amount!==-c.amount||leg.account!==c.destination||prior.transfer_id!==leg.id||leg.transfer_id!==prior.id||s.payees.filter(x=>x.transfer_acct===prior.account).length!==1||leg.payee!==s.payees.find(x=>x.transfer_acct===prior.account)?.id||prior.payee!==s.payees.find(x=>x.transfer_acct===c.destination)?.id||prior.category||leg.category||prior.is_parent||prior.is_child||leg.is_parent||leg.is_child||!String(prior.notes??'').includes(d.existingSourceId)||!String(leg.notes??'').includes(d.existingSourceId))return review('Conflicting distinct statement transfer pair');
+  const validation=validateDistinctStatementTransfer(c,s,active);if(validation.action==='review')return validation;
  }
  if(Object.hasOwn(c,'distinctTransfer')){
-  const d=c.distinctTransfer,allowed=['existingOriginId','existingDestinationId','existingSourceIds','statementFileId','evidence'];
-  if(c.type!=='transfer'||!d||typeof d!=='object'||Array.isArray(d)||Object.keys(d).some(k=>!allowed.includes(k))||typeof d.existingOriginId!=='string'||!d.existingOriginId||typeof d.existingDestinationId!=='string'||!d.existingDestinationId||typeof d.evidence!=='string'||!d.evidence.trim()||!Array.isArray(d.existingSourceIds)||!d.existingSourceIds.length||new Set(d.existingSourceIds).size!==d.existingSourceIds.length||!d.existingSourceIds.every(x=>typeof x==='string'&&/^[a-f0-9]+$/.test(x)&&!c.sourceIds.includes(x))||!c.sourceIds.length||!(c.driveFileIds??[]).includes(d.statementFileId))return review('Invalid distinct transfer evidence');
-  const prior=s.transactions.find(t=>t.id===d.existingOriginId),leg=s.transactions.find(t=>t.id===d.existingDestinationId);
-  if(!prior||!leg||prior.id===leg.id||prior.account===c.account||prior.account===c.destination||!active(prior.account)||prior.date!==c.date||leg.date!==c.date||prior.amount!==c.amount||leg.amount!==-c.amount||leg.account!==c.destination||prior.transfer_id!==leg.id||leg.transfer_id!==prior.id||prior.category||leg.category||prior.is_parent||prior.is_child||leg.is_parent||leg.is_child)return review('Conflicting distinct transfer pair');
+  const validation=validateDistinctTransfer(c,s,active);if(validation.action==='review')return validation;
  }
  const existing=s.transactions.filter(t=>t.imported_id===c.sourceId);
  const ownedAudits=Object.values(ledger.ownedTransferPostingDateCorrections??{}).filter(a=>a?.candidate?.sourceId===c.sourceId||a?.candidate?.oldOrigin?.id===existing[0]?.id);
