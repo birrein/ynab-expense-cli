@@ -144,6 +144,12 @@ const canon = (value: unknown): unknown => Array.isArray(value)
 const eq = (a: unknown, b: unknown, message?: string): void => assert.deepEqual(canon(a), canon(b), message);
 const validDate = (date: unknown): boolean => typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date) && Number.isFinite(Date.parse(date)) && new Date(date + 'T12:00:00Z').toISOString().slice(0, 10) === date;
 
+export function verifyTransferPostingDateAfter(p: OwnedPostingDateCandidate, before: OwnedPostingDateSnapshot, after: OwnedPostingDateSnapshot): void {
+ const expected={...before,transactions:before.transactions.map(t=>t.id===p.oldOrigin.id?{...t,date:p.originDate}:t.id===p.oldDestination.id?{...t,date:p.destinationDate as string}:t)};
+ const {transactions:at,...ar}=after,{transactions:bt,...br}=expected;eq(ar,br,'Unrelated budget state or final balances changed');assert.equal(at.length,bt.length);const byId=new Map(at.map(t=>[t.id,t]));assert.equal(byId.size,at.length);for(const t of bt)eq(byId.get(t.id),t,'Transaction differs');
+ const days=[p.oldOrigin.date,p.originDate,p.destinationDate!].sort();const start=Date.parse(days[0]),end=Date.parse(days.at(-1)!);for(let day=start;day<=end;day+=86400000){const date=new Date(day).toISOString().slice(0,10);for(const account of [p.oldOrigin.account,p.oldDestination.account]){const sum=(tx: OwnedPostingDateTransaction[])=>tx.filter(t=>t.account===account&&!t.is_child&&t.date<=date).reduce((n,t)=>n+t.amount,0);assert.equal(sum(at),sum(bt),'Daily balance differs')}}
+}
+
 export function classifyOwnedPostingDate(candidateInput: unknown, snapshotInput: unknown, ledgerInput: unknown): OwnedPostingDateResult {
  const p = candidateInput as OwnedPostingDateCandidate, s = snapshotInput as OwnedPostingDateSnapshot, l = ledgerInput as OwnedPostingDateLedger;
  const common=Object.hasOwn(p,'statementMessages');const fields=['ownedTransferPostingDate','currency','sourceId','oldCandidate','oldRecord','oldOrigin','oldDestination','originDate','receiptId','originStatementId','destinationStatementId','evidence',...(common?['destinationDate','statementMessages']:[])];

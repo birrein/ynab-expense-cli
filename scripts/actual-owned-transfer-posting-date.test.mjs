@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as moduleUnderTest from './actual-transfer-posting-dates.mjs';
+import {correctOwnedPostingDate} from './actual-runtime/application/owned-transfer-posting-date-operations.ts';
+import {createOwnedPostingDateAdapter} from './actual-runtime/adapters/owned-transfer-posting-date-adapter.ts';
+const nativeOwned=(p,commit,d)=>correctOwnedPostingDate(p,commit,createOwnedPostingDateAdapter({budgets:{CLP:{syncId:'CLP'}},...d,equal:assert.deepEqual}));
 import {classifyCashflow} from './actual-runtime/domain/cashflow-policy.ts';
 import {cashflow as registerCashflow} from './actual-runtime/application/cashflow-operations.ts';
 import {createCashflowAdapter} from './actual-runtime/adapters/cashflow-adapter.ts';
@@ -48,9 +51,9 @@ function harness({fail=false,corrupt=false,initialSnapshot=snapshot,initialLedge
  return{get live(){return live},get ledger(){return state},get writes(){return writes},events,d:{async connect(){return{api}},async snapshot(){return copy(live)},async readDashboard(){return []},async readState(){return copy(state)},async requireRun(){return copy(state)},async save(s){state=copy(s);events.push('audit:'+state.ownedTransferPostingDateCorrections?.origin?.status)},async backup(){events.push('backup');return '/new-backup'},async json(){}}};
 }
 test('backs up, persists intent, changes only the origin date and retries without a write',async()=>{
- assert.equal(typeof moduleUnderTest.correctOwnedPostingDate,'function');const h=harness();const plan=await moduleUnderTest.correctOwnedPostingDate(candidate,false,h.d);h.d.expectedPlan=plan.planHash;
- const done=await moduleUnderTest.correctOwnedPostingDate(candidate,true,h.d);assert(done.verified);assert.equal(h.live.transactions[0].date,'2025-11-03');assert.deepEqual(h.live.transactions[1],destination);assert.deepEqual(h.ledger.cashflows[sourceId],record);assert(h.events.indexOf('backup')<h.events.indexOf('audit:pending'));assert(h.events.indexOf('audit:pending')<h.events.indexOf('write'));
- const n=h.events.length;assert.equal((await moduleUnderTest.correctOwnedPostingDate(candidate,true,h.d)).action,'existing');assert.equal(h.events.length,n);assert.equal(h.writes,1);
+ assert.equal(typeof moduleUnderTest.correctOwnedPostingDate,'function');const h=harness();const plan=await nativeOwned(candidate,false,h.d);h.d.expectedPlan=plan.planHash;
+ const done=await nativeOwned(candidate,true,h.d);assert(done.verified);assert.equal(h.live.transactions[0].date,'2025-11-03');assert.deepEqual(h.live.transactions[1],destination);assert.deepEqual(h.ledger.cashflows[sourceId],record);assert(h.events.indexOf('backup')<h.events.indexOf('audit:pending'));assert(h.events.indexOf('audit:pending')<h.events.indexOf('write'));
+ const n=h.events.length;assert.equal((await nativeOwned(candidate,true,h.d)).action,'existing');assert.equal(h.events.length,n);assert.equal(h.writes,1);
 });
 
 function commonOwnedFixture(){
@@ -64,23 +67,23 @@ test('accepts only explicitly shared statement messages for common posting dates
  const bad=copy(l);bad.cashflows.other.sourceIds=[receiptId,...shared];assert.throws(()=>moduleUnderTest.classifyOwnedPostingDate(p,s,bad));
 });
 test('common posting verifies both writes, preserves shared records and blocks after a partial update',async()=>{
- const {p,s,l}=commonOwnedFixture();let h=harness({initialSnapshot:s,initialLedger:l});h.d.expectedPlan=(await moduleUnderTest.correctOwnedPostingDate(p,false,h.d)).planHash;assert((await moduleUnderTest.correctOwnedPostingDate(p,true,h.d)).verified);assert.deepEqual(h.live.transactions.slice(0,2).map(t=>t.date),[p.originDate,p.destinationDate]);assert.deepEqual(h.ledger.cashflows,l.cashflows);assert.equal(classifyCashflow(p.oldCandidate,h.live,h.ledger).action,'existing');const n=h.events.length;assert((await moduleUnderTest.correctOwnedPostingDate(p,true,h.d)).verified);assert.equal(h.events.length,n);
- h=harness({fail:2,initialSnapshot:s,initialLedger:l});h.d.expectedPlan=(await moduleUnderTest.correctOwnedPostingDate(p,false,h.d)).planHash;await assert.rejects(moduleUnderTest.correctOwnedPostingDate(p,true,h.d),/interrupted/);assert.equal(h.ledger.ownedTransferPostingDateCorrections.origin.status,'pending');assert.equal(h.live.transactions[0].date,p.originDate);assert.equal(h.live.transactions[1].date,p.oldDestination.date);
+ const {p,s,l}=commonOwnedFixture();let h=harness({initialSnapshot:s,initialLedger:l});h.d.expectedPlan=(await nativeOwned(p,false,h.d)).planHash;assert((await nativeOwned(p,true,h.d)).verified);assert.deepEqual(h.live.transactions.slice(0,2).map(t=>t.date),[p.originDate,p.destinationDate]);assert.deepEqual(h.ledger.cashflows,l.cashflows);assert.equal(classifyCashflow(p.oldCandidate,h.live,h.ledger).action,'existing');const n=h.events.length;assert((await nativeOwned(p,true,h.d)).verified);assert.equal(h.events.length,n);
+ h=harness({fail:2,initialSnapshot:s,initialLedger:l});h.d.expectedPlan=(await nativeOwned(p,false,h.d)).planHash;await assert.rejects(nativeOwned(p,true,h.d),/interrupted/);assert.equal(h.ledger.ownedTransferPostingDateCorrections.origin.status,'pending');assert.equal(h.live.transactions[0].date,p.originDate);assert.equal(h.live.transactions[1].date,p.oldDestination.date);
 });
 test('interruption or unexpected remote changes retain pending intent',async()=>{
- for(const opts of [{fail:true},{corrupt:true}]){const h=harness(opts);h.d.expectedPlan=(await moduleUnderTest.correctOwnedPostingDate(candidate,false,h.d)).planHash;await assert.rejects(moduleUnderTest.correctOwnedPostingDate(candidate,true,h.d));assert.equal(h.ledger.ownedTransferPostingDateCorrections.origin.status,'pending');await assert.rejects(moduleUnderTest.correctOwnedPostingDate(candidate,true,h.d),/pending/i)}
+ for(const opts of [{fail:true},{corrupt:true}]){const h=harness(opts);h.d.expectedPlan=(await nativeOwned(candidate,false,h.d)).planHash;await assert.rejects(nativeOwned(candidate,true,h.d));assert.equal(h.ledger.ownedTransferPostingDateCorrections.origin.status,'pending');await assert.rejects(nativeOwned(candidate,true,h.d),/pending/i)}
 });
 test('a stale plan fails before backup or any mutation',async()=>{
- const h=harness();h.d.expectedPlan='stale';await assert.rejects(moduleUnderTest.correctOwnedPostingDate(candidate,true,h.d),/plan/i);assert.deepEqual(h.events,[]);
+ const h=harness();h.d.expectedPlan='stale';await assert.rejects(nativeOwned(candidate,true,h.d),/plan/i);assert.deepEqual(h.events,[]);
 });
 
 test('the exact original cashflow retry verifies a complete linked audit without rewriting its ledger',async()=>{
- const h=harness();h.d.expectedPlan=(await moduleUnderTest.correctOwnedPostingDate(candidate,false,h.d)).planHash;await moduleUnderTest.correctOwnedPostingDate(candidate,true,h.d);
+ const h=harness();h.d.expectedPlan=(await nativeOwned(candidate,false,h.d)).planHash;await nativeOwned(candidate,true,h.d);
  const action=classifyCashflow(oldCandidate,h.live,h.ledger);assert.equal(action.action,'existing');assert.equal(action.ownedPostingDate,true);
  const n=h.events.length;const result=await cashflow(oldCandidate,true,{...h.d,budgets:{CLP:{syncId:'CLP'}},equal:assert.deepEqual});assert.equal(result.action,'existing');assert(result.verified);assert.equal(h.events.length,n);assert.deepEqual(h.ledger.cashflows[sourceId],record);
 });
 test('original retry rejects changed candidates, pending and ambiguous correction chains',async()=>{
- const h=harness();h.d.expectedPlan=(await moduleUnderTest.correctOwnedPostingDate(candidate,false,h.d)).planHash;await moduleUnderTest.correctOwnedPostingDate(candidate,true,h.d);
+ const h=harness();h.d.expectedPlan=(await nativeOwned(candidate,false,h.d)).planHash;await nativeOwned(candidate,true,h.d);
  let l=copy(h.ledger);l.ownedTransferPostingDateCorrections.origin.status='pending';assert.equal(classifyCashflow(oldCandidate,h.live,l).action,'review');
  l=copy(h.ledger);l.ownedTransferPostingDateCorrections.other=copy(l.ownedTransferPostingDateCorrections.origin);assert.equal(classifyCashflow(oldCandidate,h.live,l).action,'review');
  const c=copy(oldCandidate);c.evidence='Changed';assert.equal(classifyCashflow(c,h.live,h.ledger).action,'review');

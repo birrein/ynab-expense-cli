@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {BUDGETS} from './actual-daily-policy.mjs';
-import {classifyOwnedPostingDate} from './actual-runtime/domain/owned-transfer-posting-date-policy.ts';
+import {classifyOwnedPostingDate, verifyTransferPostingDateAfter} from './actual-runtime/domain/owned-transfer-posting-date-policy.ts';
+import {correctOwnedPostingDate as runOwnedPostingDate} from './actual-runtime/application/owned-transfer-posting-date-operations.ts';
+import {createOwnedPostingDateAdapter} from './actual-runtime/adapters/owned-transfer-posting-date-adapter.ts';
 export {classifyOwnedPostingDate};
 
 const canon=v=>Array.isArray(v)?v.map(canon):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,canon(v[k])])):v;
@@ -48,29 +50,10 @@ export function classifyPostingDates(p,s,l){
  const stable=structuredClone(l);delete stable.activeRun;return{action:'correct',changedId:changedIds.length===1?changedIds[0]:undefined,changedIds,dailyImpact,planHash:createHash('sha256').update(JSON.stringify(canon({candidate:p,snapshot:s,ledger:stable}))).digest('hex')};
 }
 
-function verifyAfter(p,before,after){
- const expected={...before,transactions:before.transactions.map(t=>t.id===p.oldOrigin.id?{...t,date:p.originDate}:t.id===p.oldDestination.id?{...t,date:p.destinationDate}:t)};
- const {transactions:at,...ar}=after,{transactions:bt,...br}=expected;eq(ar,br,'Unrelated budget state or final balances changed');assert.equal(at.length,bt.length);const byId=new Map(at.map(t=>[t.id,t]));assert.equal(byId.size,at.length);for(const t of bt)eq(byId.get(t.id),t,'Transaction differs');
- const days=[p.oldOrigin.date,p.originDate,p.destinationDate].sort();const start=Date.parse(days[0]),end=Date.parse(days.at(-1));for(let day=start;day<=end;day+=86400000){const date=new Date(day).toISOString().slice(0,10);for(const account of [p.oldOrigin.account,p.oldDestination.account]){const sum=tx=>tx.filter(t=>t.account===account&&!t.is_child&&t.date<=date).reduce((n,t)=>n+t.amount,0);assert.equal(sum(at),sum(bt),'Daily balance differs')}}
-}
+const verifyAfter=verifyTransferPostingDateAfter;
+export {verifyAfter};
 
-export async function correctOwnedPostingDate(p,commit,d){
- let l=commit?await d.requireRun():await d.readState(),prior=l.ownedTransferPostingDateCorrections?.[p.oldOrigin?.id];
- if(prior){assert.equal(prior.status,'complete','Pending owned correction requires investigation');assert.equal(prior.planHash,d.expectedPlan,'Plan hash differs');const {api}=await d.connect(BUDGETS[p.currency].syncId);try{const s=await d.snapshot(api);classifyOwnedPostingDate(p,s,l);return{action:'existing',verified:true,backup:prior.backup}}finally{await api.shutdown()}}
- let api,before,plan,dir;({api}=await d.connect(BUDGETS[p.currency].syncId));
- try{
-  before=await d.snapshot(api);if(d.readDashboard)before.dashboards=await d.readDashboard(api);plan=classifyOwnedPostingDate(p,before,l);if(!commit)return{...plan,candidate:p};
-  assert.equal(plan.planHash,d.expectedPlan,'Plan digest changed');dir=await d.backup(api,p.currency,before);await d.json(dir+'/owned-transfer-posting-date.json',{candidate:p,plan});
-  await api.sync();const current=await d.snapshot(api);if(d.readDashboard)current.dashboards=await d.readDashboard(api);eq(current,before,'Budget changed before write');l=await d.requireRun();assert.equal(classifyOwnedPostingDate(p,current,l).planHash,d.expectedPlan,'Plan digest changed');
-  l.ownedTransferPostingDateCorrections??={};assert(!l.ownedTransferPostingDateCorrections[p.oldOrigin.id],'Correction already exists');l.ownedTransferPostingDateCorrections[p.oldOrigin.id]={status:'pending',candidate:p,planHash:plan.planHash,backup:dir};await d.save(l);await d.requireRun();
-  for(const id of plan.changedIds??[p.oldOrigin.id]){const date=id===p.oldOrigin.id?p.originDate:p.destinationDate;await api.updateTransaction(id,{date});let observed=false;for(let i=0;i<50;i++){const current=await d.snapshot(api);if(current.transactions.find(t=>t.id===id)?.date===date){observed=true;break}await new Promise(r=>setTimeout(r,100))}assert(observed,'Update incomplete; inspect pending audit')}await api.sync();
- }finally{await api.shutdown()}
- ({api}=await d.connect(BUDGETS[p.currency].syncId));
- try{
-  const after=await d.snapshot(api);if(d.readDashboard)after.dashboards=await d.readDashboard(api);verifyAfter({...p,destinationDate:p.destinationDate??p.oldDestination.date},before,after);await d.json(dir+'/after.json',after);
-  l=await d.requireRun();eq(l.cashflows?.[p.sourceId],p.oldRecord,'Original ledger changed');const a=l.ownedTransferPostingDateCorrections?.[p.oldOrigin.id];assert.equal(a?.status,'pending');eq(a.candidate,p,'Pending audit changed');assert.equal(a.planHash,plan.planHash);assert.equal(a.backup,dir);a.status='complete';a.verifiedAt=new Date().toISOString();await d.save(l);return{action:'correct',id:p.oldOrigin.id,backup:dir,verified:true};
- }finally{await api.shutdown()}
-}
+export function correctOwnedPostingDate(p,commit,d){return runOwnedPostingDate(p,commit,createOwnedPostingDateAdapter(d,eq,BUDGETS));}
 
 export async function correctPostingDates(p,commit,d){
  let l=commit?await d.requireRun():await d.readState(),prior=l.transferPostingDateCorrections?.[p.oldOrigin?.id];
