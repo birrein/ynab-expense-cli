@@ -1,3 +1,10 @@
+export interface DailyBudget {
+  syncId: string;
+  name: string;
+}
+
+export const BUDGETS: Record<'CLP' | 'USD', DailyBudget>;
+
 export interface DailyState {
   dailyThrough: string;
   backfillThrough: string;

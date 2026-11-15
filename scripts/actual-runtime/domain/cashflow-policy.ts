@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import { classifyOwnedPostingDate } from '../../actual-transfer-posting-dates.mjs';
+import { classifyOwnedPostingDate } from './owned-transfer-posting-date-policy.ts';
 import type { CashflowAction, CashflowCandidate } from '../application/cashflow-operations.ts';
 import { validateCashflowCandidate } from './cashflow-classification-policy.ts';
 import { validateDistinctGmailStatementExpense, validateDistinctStatementRows, validateDistinctStatementExpense } from './cashflow-statement-evidence-policy.ts';
