@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {classifyPostingDates} from './actual-transfer-posting-dates.mjs';
+import {classifyPostingDates} from './actual-runtime/domain/transfer-posting-date-policy.ts';
 import {BUDGETS} from './actual-daily-policy.mjs';
 
 const canon=v=>Array.isArray(v)?v.map(canon):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,canon(v[k])])):v;
