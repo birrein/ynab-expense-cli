@@ -1,36 +1,9 @@
 import assert from 'node:assert/strict';
 import {BUDGETS} from './actual-daily-policy.mjs';
-const fields=new Set(['paymentTransferConversion','currency','transactionId','account','destination','date','statementDate','amount','oldPayee','oldCategory','importedId','oldNotes','driveFileIds','evidence']);
+export {classifyPaymentTransfer,pair} from './actual-runtime/domain/payment-transfer-policy.ts';
+export {convertPaymentTransfer} from './actual-runtime/adapters/payment-transfer-adapter.ts';
 const canon=v=>Array.isArray(v)?v.map(canon):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,canon(v[k])])):v;
 const eq=(a,b,m)=>assert.deepEqual(canon(a),canon(b),m);
-function pair(p,s,t){const leg=s.transactions.find(x=>x.id===t.transfer_id);assert(leg,'Missing reciprocal leg');assert.equal(leg.transfer_id,t.id);assert.equal(leg.account,p.destination);assert.equal(leg.amount,-p.amount);assert.equal(leg.date,p.date);assert.equal(leg.category??null,null);assert.equal(leg.imported_id??null,null);assert.equal(leg.notes??null,p.oldNotes);const ap=s.payees.filter(x=>x.transfer_acct===p.account);assert.equal(ap.length,1);assert.equal(leg.payee,ap[0].id);return leg;}
-export function classifyPaymentTransfer(p,s,ledger){
- assert.equal(p.paymentTransferConversion,true);for(const k of Object.keys(p))assert(fields.has(k),'Unknown field '+k);assert(Object.hasOwn(BUDGETS,p.currency));
- for(const k of ['transactionId','account','destination','date','statementDate','oldPayee','oldCategory','importedId','oldNotes','evidence'])assert(typeof p[k]==='string'&&p[k].trim(),'Missing '+k);
- for(const k of ['date','statementDate'])assert(/^\d{4}-\d\d-\d\d$/.test(p[k])&&!Number.isNaN(Date.parse(p[k]))&&new Date(p[k]+'T12:00:00Z').toISOString().slice(0,10)===p[k],'Invalid date');
- assert(Math.abs(Date.parse(p.date)-Date.parse(p.statementDate))<=86400000,'Statement date differs by more than one day');assert(Number.isSafeInteger(p.amount)&&p.amount<0);assert.notEqual(p.account,p.destination);
- assert(Array.isArray(p.driveFileIds)&&p.driveFileIds.length===2&&new Set(p.driveFileIds).size===2&&p.driveFileIds.every(x=>typeof x==='string'&&/^[A-Za-z0-9_-]{8,}$/.test(x)),'Two statement IDs required');
- for(const id of [p.account,p.destination])assert(s.accounts.some(x=>x.id===id&&!x.closed&&!x.offbudget),'Account unavailable');
- const pays=s.payees.filter(x=>x.transfer_acct===p.destination);assert.equal(pays.length,1,'Transfer payee unavailable');const matches=s.transactions.filter(x=>x.id===p.transactionId);assert.equal(matches.length,1);const t=matches[0];
- assert(!t.is_parent&&!t.is_child&&!t.parent_id&&!t.subtransactions?.length&&!t.reconciled&&!t.schedule,'Only unreconciled simple unscheduled payment');
- for(const [k,v] of Object.entries({account:p.account,date:p.date,amount:p.amount,imported_id:p.importedId,notes:p.oldNotes}))assert.equal(t[k],v,'Transaction '+k+' mismatch');
- for(const x of Object.values(ledger.records??{}))assert.notEqual(x.transactionId,t.id,'Transaction belongs to ledger');for(const x of Object.values(ledger.cashflows??{}))assert(![x.id,x.counterpartId].includes(t.id),'Transaction belongs to ledger');
- if(t.transfer_id){const audit=ledger.paymentTransferConversions?.[t.id];assert(audit,'Converted payment without completed audit');eq(audit.candidate,p,'Audit mismatch');assert.equal(t.payee,pays[0].id);assert.equal(t.category??null,null);const leg=pair(p,s,t);assert.equal(leg.id,audit.legId);return {action:'existing',id:t.id,legId:leg.id,newPayee:pays[0].id};}
- assert.equal(t.payee,p.oldPayee);assert.equal(t.category,p.oldCategory);assert(!s.transactions.some(x=>x.account===p.destination&&x.amount===-p.amount&&Math.abs(Date.parse(x.date)-Date.parse(p.date))<=4*86400000),'Possible duplicate destination');
- return {action:'convert',id:t.id,newPayee:pays[0].id};
-}
-export async function convertPaymentTransfer(p,commit,d){
- assert(Object.hasOwn(BUDGETS,p.currency));let ledger=commit?await d.requireRun():await d.readState(),{api}=await d.connect(BUDGETS[p.currency].syncId),before,action,dir;
- try{before=await d.snapshot(api);action=classifyPaymentTransfer(p,before,ledger);if(!commit)return {...action,candidate:p};if(action.action==='existing')return {...action,verified:true,backup:ledger.paymentTransferConversions[p.transactionId].backup};
- dir=await d.backup(api,p.currency,before);await d.json(dir+'/payment-transfer-conversion.json',{candidate:p});await api.sync();eq(await d.snapshot(api),before,'Budget changed before conversion');classifyPaymentTransfer(p,before,await d.requireRun());await api.updateTransaction(p.transactionId,{payee:action.newPayee,category:null});
- let ready=false;for(let i=0;i<30;i++){const current=await d.snapshot(api);const t=current.transactions.find(x=>x.id===p.transactionId);if(t?.transfer_id&&t.payee===action.newPayee&&t.category===null){pair(p,current,t);ready=true;break}await new Promise(r=>setTimeout(r,200));}assert(ready,'Conversion incomplete: investigate by source and backup');await api.sync();
- }finally{await api.shutdown()}
- ({api}=await d.connect(BUDGETS[p.currency].syncId));try{const after=await d.snapshot(api),original=before.transactions.find(x=>x.id===p.transactionId),t=after.transactions.find(x=>x.id===p.transactionId);assert(t);const leg=pair(p,after,t);eq(t,{...original,payee:action.newPayee,category:null,transfer_id:leg.id},'Original transaction changed unexpectedly');
- const {transactions:at,balances:ab,...ar}=after,{transactions:bt,balances:bb,...br}=before;eq(ar,br,'Unrelated budget state changed');assert.equal(at.length,bt.length+1);const byId=new Map(at.map(x=>[x.id,x]));assert.equal(byId.size,at.length);for(const x of bt)if(x.id!==p.transactionId)eq(byId.get(x.id),x,'Other transaction changed');for(const [id,b] of Object.entries(bb))assert.equal(ab[id],b+(id===p.destination?-p.amount:0),'Balance mismatch');
- await d.json(dir+'/after.json',after);ledger=await d.requireRun();ledger.paymentTransferConversions??={};ledger.paymentTransferConversions[p.transactionId]={candidate:p,legId:leg.id,backup:dir,verifiedAt:new Date().toISOString()};await d.save(ledger);return {...action,legId:leg.id,verified:true,backup:dir};
- }finally{await api.shutdown()}
-}
-
 const creditFields=new Set(['historicalCreditTransferConversion','currency','oldTransaction','originAccount','receiptMessageId','statementFileId','notes','evidence']);
 export function classifyHistoricalCreditTransfer(p,s,ledger){
  assert.equal(p.historicalCreditTransferConversion,true);for(const k of Object.keys(p))assert(creditFields.has(k),'Unexpected field '+k);assert(Object.hasOwn(BUDGETS,p.currency));

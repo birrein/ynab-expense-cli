@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {classifyPaymentTransfer,convertPaymentTransfer} from './actual-payment-transfer.mjs';
+import {classifyPaymentTransfer} from './actual-runtime/domain/payment-transfer-policy.ts';
+import {convertPaymentTransfer} from './actual-runtime/adapters/payment-transfer-adapter.ts';
 const p={paymentTransferConversion:true,currency:'CLP',transactionId:'t',account:'a',destination:'b',date:'2026-07-02',statementDate:'2026-07-03',amount:-100,oldPayee:'ordinary',oldCategory:'cat',importedId:'source',oldNotes:'original',driveFileIds:['file-one-123','file-two-456'],evidence:'Both statements show principal payment.'};
 const s={accounts:[{id:'a'},{id:'b'}],payees:[{id:'to-a',transfer_acct:'a'},{id:'to-b',transfer_acct:'b'}],categories:[],rules:[],schedules:[],balances:{a:-100,b:0},transactions:[{id:'t',account:'a',date:p.date,amount:p.amount,payee:p.oldPayee,category:p.oldCategory,imported_id:p.importedId,notes:p.oldNotes,transfer_id:null}]};
 test('plans exact historical payment and rejects conflicting destination',()=>{assert.equal(classifyPaymentTransfer(p,s,{}).action,'convert');const x=structuredClone(s);x.transactions.push({id:'x',account:'b',date:p.date,amount:100});assert.throws(()=>classifyPaymentTransfer(p,x,{}),/duplicate/i)});
