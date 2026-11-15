@@ -1,5 +1,6 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import {classifyCrossCurrencyDebt,recordCrossCurrencyDebt} from './actual-cross-currency-debt.mjs';
+import {classifyCrossCurrencyDebt} from './actual-runtime/domain/cross-currency-debt-policy.ts';
+import {recordCrossCurrencyDebt} from './actual-runtime/adapters/cross-currency-debt-adapter.ts';
 const p={crossCurrencyDebtTransfer:true,date:'2025-12-09',reference:'FX-BCH-STATEMENT-2025-12-09',statementFileId:'statement123',evidence:'Both rows in the same statement identify the same card, date and exact debt transfer.',clp:{account:'clp-account',amount:-6839100,category:'out',sourceId:'bank:bch:fx:20251209:clp'},usd:{account:'usd-account',amount:7199,category:'in',sourceId:'bank:bch:fx:20251209:usd'}};
 const snap=(currency)=>({accounts:[{id:currency+'-account',closed:false,offbudget:false}],balances:{[currency+'-account']:0},categories:[currency==='clp'?{id:'out',name:'Salida CLP',is_income:false,hidden:false}:{id:'in',name:'Transferencias entre monedas / Entrada USD',is_income:true,hidden:false}],transactions:[],payees:[],rules:[],schedules:[]});
 const clone=structuredClone;
