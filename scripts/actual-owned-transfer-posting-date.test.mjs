@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as moduleUnderTest from './actual-transfer-posting-dates.mjs';
-import {classifyCashflow} from './actual-cashflow.mjs';
+import {classifyCashflow} from './actual-runtime/domain/cashflow-policy.ts';
 import {cashflow as registerCashflow} from './actual-runtime/application/cashflow-operations.ts';
 import {createCashflowAdapter} from './actual-runtime/adapters/cashflow-adapter.ts';
 const cashflow=(candidate,commit,ctx)=>registerCashflow(candidate,commit,createCashflowAdapter(ctx));

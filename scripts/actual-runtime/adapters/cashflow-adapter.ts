@@ -8,13 +8,13 @@ import type {
   CashflowApi,
 } from '../application/cashflow-operations.ts';
 
-type LegacyCashflowPolicy = {
+type NativeCashflowPolicy = {
   classifyCashflow(candidate: CashflowCandidate, snapshot: CashflowSnapshot, ledger?: CashflowLedger, readbackId?: string | null): CashflowAction;
   notes(candidate: CashflowCandidate): string;
 };
 
-const legacyModulePath: string = '../../actual-cashflow.mjs';
-const legacyPolicy = await import(legacyModulePath) as LegacyCashflowPolicy;
+const policyModulePath: string = '../domain/cashflow-policy.ts';
+const cashflowPolicy = await import(policyModulePath) as NativeCashflowPolicy;
 
 export interface CashflowAdapterDependencies {
   budgets: Readonly<Record<string, { syncId: string }>>;
@@ -40,8 +40,8 @@ export function createCashflowAdapter(dependencies: CashflowAdapterDependencies)
     save: dependencies.save,
     equal: dependencies.equal,
     same: isDeepStrictEqual,
-    notes: candidate => legacyPolicy.notes(candidate),
+    notes: candidate => cashflowPolicy.notes(candidate),
     classify: (candidate, snapshot, ledger, readbackId) =>
-      legacyPolicy.classifyCashflow(candidate, snapshot, ledger, readbackId),
+      cashflowPolicy.classifyCashflow(candidate, snapshot, ledger, readbackId),
   };
 }

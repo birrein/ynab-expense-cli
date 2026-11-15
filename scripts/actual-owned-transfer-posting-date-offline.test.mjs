@@ -4,7 +4,7 @@ import {mkdtemp,mkdir,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';import {join} from 'node:path';
 import * as api from './actual-runtime/node_modules/@actual-app/api/dist/index.js';
 import {correctOwnedPostingDate} from './actual-transfer-posting-dates.mjs';
-import {classifyCashflow} from './actual-cashflow.mjs';
+import {classifyCashflow} from './actual-runtime/domain/cashflow-policy.ts';
 
 for(const common of [false,true])test(`official Actual API retains source and reciprocal IDs across independently reopened ${common?'common':'origin'} posting correction`,async()=>{
  const root=await mkdtemp(join(tmpdir(),'actual-owned-posting-'));let ledger={};

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {classifyCashflow} from './actual-cashflow.mjs';
+import {classifyCashflow} from './actual-runtime/domain/cashflow-policy.ts';
 import {classifyMarketplaceSaleTransfer, reconcileMarketplaceSaleTransfer} from './actual-marketplace-sale-transfer.mjs';
 
 function fixture(){
