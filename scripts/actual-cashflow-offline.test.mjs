@@ -72,6 +72,34 @@ if (baselineRoot && candidateRoot) {
       };
     };
     const annotatedLegacy = annotatedLegacyFixture();
+    const legacyStatementFixture = () => {
+      const prior = {
+        id: 'legacy-statement-prior', account: 'account', date: '2026-08-29', amount: candidate.amount,
+        payee: 'legacy-statement-payee', category: 'expense', notes: 'Prior receipt reviewed\nPrior purchase',
+        imported_id: null, transfer_id: null, is_parent: false, is_child: false,
+      };
+      return {
+        candidate: {
+          ...candidate, sourceId: 'bank:offline-legacy-statement', payeeName: 'Offline Merchant',
+          distinctLegacyStatementExpense: {
+            statementFileId: 'statement123', existingReceiptId: 'abcdef0123456789',
+            newStatementDescriptor: 'Offline Merchant purchase', existingStatementDescriptor: 'Prior Merchant',
+            existingTransaction: structuredClone(prior), evidence: 'The statement and prior receipt identify separate purchases.',
+          },
+        }, transactions: [prior], payees: [
+          { id: 'legacy-statement-payee', name: 'Prior Merchant' },
+          { id: 'offline-merchant', name: 'Offline Merchant' },
+        ],
+      };
+    };
+    const legacyStatement = legacyStatementFixture();
+    const legacyStatementUncategorized = legacyStatementFixture();
+    legacyStatementUncategorized.candidate.category = null;
+    legacyStatementUncategorized.candidate.categoryReason = 'Items unknown';
+    const legacyStatementInvalid = legacyStatementFixture();
+    legacyStatementInvalid.candidate.distinctLegacyStatementExpense.existingReceiptId = 'bad';
+    const legacyStatementConflict = legacyStatementFixture();
+    legacyStatementConflict.transactions[0].amount++;
     const annotatedLegacyInvalid = annotatedLegacyFixture();
     annotatedLegacyInvalid.candidate.distinctAnnotatedLegacyRows.statementFileId = 'missing';
     const annotatedLegacyConflict = annotatedLegacyFixture();
@@ -518,6 +546,22 @@ if (baselineRoot && candidateRoot) {
       { name: 'rows-stale', args: [['plan']], candidate: rowsCandidate,
         transactions: [{ ...rowsPrior, date: '2026-09-03' }], payees: [{ id: 'rows-payee', name: 'Rows Merchant' }],
         expected: { action: 'review', reason: 'Conflicting distinct statement row', phase: 'reject' } },
+      { name: 'legacy-statement-preview', args: [['plan']], candidate: legacyStatement.candidate,
+        transactions: legacyStatement.transactions, payees: legacyStatement.payees,
+        expected: { action: 'create', phase: 'preview' } },
+      { name: 'legacy-statement-apply-retry', args: [['apply', '--run-id', 'lease', '--commit'], ['apply', '--run-id', 'lease', '--commit']],
+        candidate: legacyStatement.candidate, lease: true, transactions: legacyStatement.transactions, payees: legacyStatement.payees,
+        expected: { action: 'create', phase: 'retry', auditStatus: 'registered' } },
+      { name: 'legacy-statement-uncategorized-review-retry', args: [['apply', '--run-id', 'lease', '--commit'], ['apply', '--run-id', 'lease', '--commit']],
+        candidate: legacyStatementUncategorized.candidate, lease: true, transactions: legacyStatementUncategorized.transactions,
+        payees: legacyStatementUncategorized.payees,
+        expected: { action: 'create', phase: 'retry', auditStatus: 'review' } },
+      { name: 'legacy-statement-invalid-evidence-reject', args: [['plan']], candidate: legacyStatementInvalid.candidate,
+        transactions: legacyStatementInvalid.transactions, payees: legacyStatementInvalid.payees,
+        expected: { action: 'review', reason: 'Invalid legacy statement evidence', phase: 'reject' } },
+      { name: 'legacy-statement-conflicting-expense-reject', args: [['plan']], candidate: legacyStatementConflict.candidate,
+        transactions: legacyStatementConflict.transactions, payees: legacyStatementConflict.payees,
+        expected: { action: 'review', reason: 'Conflicting legacy statement expense', phase: 'reject' } },
       { name: 'annotated-legacy-preview', args: [['plan']], candidate: annotatedLegacy.candidate,
         transactions: annotatedLegacy.transactions, payees: annotatedLegacy.payees,
         expected: { action: 'create', phase: 'preview', label: 'Actual/Review' } },

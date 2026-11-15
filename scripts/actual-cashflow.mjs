@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { isDeepStrictEqual } from 'node:util';
 import { classifyOwnedPostingDate } from './actual-transfer-posting-dates.mjs';
-import { normalizeCashflowPayee as normalizedPayee, validateCashflowCandidate } from './actual-runtime/domain/cashflow-classification-policy.ts';
+import { validateCashflowCandidate } from './actual-runtime/domain/cashflow-classification-policy.ts';
 import {
  validateDistinctGmailStatementExpense,
  validateDistinctStatementRows,
@@ -14,6 +14,7 @@ import { validateDistinctIdenticalStatementRows } from './actual-runtime/domain/
 import { validateDistinctSameDayStatementExpense } from './actual-runtime/domain/cashflow-same-day-statement-policy.ts';
 import { validateDistinctVerifiedStatementMatches } from './actual-runtime/domain/cashflow-verified-statement-matches-policy.ts';
 import { validateDistinctAnnotatedLegacyRows } from './actual-runtime/domain/cashflow-annotated-legacy-rows-policy.ts';
+import { validateDistinctLegacyStatementExpense } from './actual-runtime/domain/cashflow-legacy-statement-expense-policy.ts';
 const review=reason=>({action:'review',reason});
 const notes=c=>[c.notes,...(c.type==='expense'&&c.category==null?['Categoría pendiente: '+c.categoryReason]:[]),...c.sourceIds.map(x=>'https://mail.google.com/mail/u/0/#all/'+x),...(c.driveFileIds??[]).map(x=>'https://drive.google.com/file/d/'+x+'/view'),'source='+c.sourceId].filter(Boolean).join('\n');
 export function pendingInterestSourceConflict(candidate,ledger){const encoded=JSON.stringify(candidate);return Object.values(ledger.distinctInterestIntents??{}).some(a=>a?.status==='pending'&&a.candidate&&[a.candidate.sourceId,...(a.candidate.sourceIds??[])].some(id=>typeof id==='string'&&id&&encoded.includes(id)));}
@@ -45,10 +46,7 @@ export function classifyCashflow(c,s,ledger={},readbackId=null){
   const validation=validateDistinctAnnotatedLegacyRows(c,s,payeeAction);if(validation.action==='review')return validation;
  }
  if(Object.hasOwn(c,'distinctLegacyStatementExpense')){
-  const d=c.distinctLegacyStatementExpense,fields=['statementFileId','existingReceiptId','newStatementDescriptor','existingStatementDescriptor','existingTransaction','evidence'];
-  if(c.type!=='expense'||!d||typeof d!=='object'||Array.isArray(d)||Object.keys(d).length!==fields.length||Object.keys(d).some(k=>!fields.includes(k))||typeof d.evidence!=='string'||!d.evidence.trim()||typeof d.existingReceiptId!=='string'||!/^[a-f0-9]{16}$/i.test(d.existingReceiptId)||c.sourceIds.includes(d.existingReceiptId)||!(c.driveFileIds??[]).includes(d.statementFileId)||typeof d.newStatementDescriptor!=='string'||!d.newStatementDescriptor.trim()||typeof d.existingStatementDescriptor!=='string'||!d.existingStatementDescriptor.trim()||normalizedPayee(d.newStatementDescriptor)===normalizedPayee(d.existingStatementDescriptor)||payeeAction!=='existing')return review('Invalid legacy statement evidence');
-  const t=d.existingTransaction,old=s.transactions.find(x=>x.id===t?.id),priorPayee=s.payees.find(x=>x.id===t?.payee&&!x.transfer_acct);
-  if(!t||!old||!isDeepStrictEqual(old,t)||typeof t.date!=='string'||!/^\d{4}-\d\d-\d\d$/.test(t.date)||!Number.isFinite(Date.parse(t.date))||new Date(t.date+'T12:00:00Z').toISOString().slice(0,10)!==t.date||t.date===c.date||t.account!==c.account||t.amount!==c.amount||t.imported_id||t.transfer_id||t.is_parent||t.is_child||t.parent_id||t.subtransactions?.length||!priorPayee?.name||normalizedPayee(priorPayee.name)===normalizedPayee(c.payeeName))return review('Conflicting legacy statement expense');
+  const validation=validateDistinctLegacyStatementExpense(c,s,payeeAction);if(validation.action==='review')return validation;
  }
  if(Object.hasOwn(c,'distinctVerifiedStatementIncome')){
   const d=c.distinctVerifiedStatementIncome;
