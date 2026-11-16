@@ -190,3 +190,59 @@ test('subscription correction backs up and preserves neighbor on exact retry',as
  const d={async connect(){return{api}},async snapshot(){return structuredClone(live)},async readState(){return structuredClone(state)},async requireRun(){return structuredClone(state)},async backup(){events.push('backup');return '/private/backup'},async json(){},async save(x){state=structuredClone(x)}};
  assert.equal((await correctHistoricalAmount(c,true,d)).verified,true);assert.equal((await correctHistoricalAmount(c,true,d)).action,'existing');assert.deepEqual(events,['backup','write']);assert.deepEqual(live.transactions[1],s.transactions[1]);
 });
+
+test('amount evidence uses own properties without adding runtime guards',()=>{
+ const metadata=e=>Object.fromEntries(['name','message','actual','expected','operator','code','generatedMessage'].map(k=>[k,e[k]]));
+ const failure=message=>({name:'AssertionError',message,actual:false,expected:true,operator:'==',code:'ERR_ASSERTION',generatedMessage:false});
+ const {c,s}=subscriptionFixture();c.receiptId=undefined;
+ assert.throws(()=>classifyHistoricalAmount(c,s,{}),e=>{
+  assert.deepEqual(metadata(e),failure('Exactly one evidence mode required'));return true;
+ });
+ const f=importedFixture();
+ Object.setPrototypeOf(f.c.importedAuthorizationEvidence,{legacyMerchant:'Inherited ignored'});
+ assert.equal(classifyHistoricalAmount(f.c,f.s,{}).action,'correct');
+ Object.defineProperty(f.c.importedAuthorizationEvidence,'legacyMerchant',{value:undefined,enumerable:true});
+ assert.throws(()=>classifyHistoricalAmount(f.c,f.s,{}),e=>{
+  assert.deepEqual(metadata(e),failure('Legacy merchant must identify original notes'));return true;
+ });
+});
+
+test('amount legacy evidence keeps inclusive three-day competition and skip rules',()=>{
+ for(const offset of [-4,-3,3,4])
+ for(const flags of [{},{is_child:true},{tombstone:true},{account:'foreign'}]){
+  const {c,s}=legacyImportedFixture();
+  const date=new Date(c.oldTransaction.date+'T12:00:00Z');
+  date.setUTCDate(date.getUTCDate()+offset);
+  s.transactions.push({...structuredClone(c.oldTransaction),id:'competitor',
+   imported_id:null,date:date.toISOString().slice(0,10),amount:c.newAmount,...flags});
+  const before=structuredClone({c,s});
+  if(Math.abs(offset)<=3&&!Object.keys(flags).length)
+   assert.throws(()=>classifyHistoricalAmount(c,s,{}),e=>{
+    assert.deepEqual(Object.fromEntries(
+     ['name','message','actual','expected','operator','code','generatedMessage'].map(k=>[k,e[k]])
+    ),{name:'AssertionError',message:'Competing settled charge',actual:false,
+     expected:true,operator:'==',code:'ERR_ASSERTION',generatedMessage:false});
+    return true;
+   });
+  else assert.equal(classifyHistoricalAmount(c,s,{}).action,'correct');
+  assert.deepEqual({c,s},before);
+ }
+});
+
+test('amount subscription accepts leap-month exact bounds and rejects the next whole CLP',()=>{
+ const {c,s}=subscriptionFixture();
+ c.oldTransaction.date='2024-03-29';c.oldTransaction.amount=-200000;
+ c.subscriptionEvidence.previous.date='2024-02-29';
+ c.subscriptionEvidence.previous.amount=-200000;c.newAmount=-210000;
+ s.transactions=structuredClone([c.oldTransaction,c.subscriptionEvidence.previous]);
+ assert.equal(classifyHistoricalAmount(c,s,{}).action,'correct');
+ c.newAmount=-210100;const before=structuredClone({c,s});
+ assert.throws(()=>classifyHistoricalAmount(c,s,{}),e=>{
+  assert.deepEqual(Object.fromEntries(
+   ['name','message','actual','expected','operator','code','generatedMessage'].map(k=>[k,e[k]])
+  ),{name:'AssertionError',message:'Subscription correction exceeds bounds',
+   actual:false,expected:true,operator:'==',code:'ERR_ASSERTION',generatedMessage:false});
+  return true;
+ });
+ assert.deepEqual({c,s},before);
+});
