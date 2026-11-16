@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {classifyHistoricalAmount,correctHistoricalAmount} from './actual-historical-amount.mjs';
+import {correctHistoricalAmount} from './actual-historical-amount.mjs';
+import {classifyHistoricalAmount} from './actual-runtime/domain/historical-amount-policy.ts';
 import {classifyInstallmentDate,amendInstallmentDate} from './actual-installment-date.mjs';
 
 const t=(id,n,date,amount=-10000)=>({id,account:'account',date,amount,payee:'merchant',category:'cat',notes:`Camera ${n}/3 #cuotas`,imported_id:null,is_parent:false,is_child:false,parent_id:null,transfer_id:null,subtransactions:[],reconciled:false,cleared:false,schedule:null,starting_balance_flag:false,tombstone:false});
