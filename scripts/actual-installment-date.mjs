@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { BUDGETS } from './actual-daily-policy.mjs';
-import {assertAuditedLineage} from './actual-installment-lineage.mjs';
+import {assertAuditedLineage} from './actual-runtime/domain/shared-installment-lineage-policy.ts';
 
 const allowed = new Set(['historicalInstallmentDateCorrection','currency','oldTransaction','previous','previous2','next','next2','verifiedFinal',
   'number','total','newDate','statementFileId','purchaseMessageId','purchaseStatementFileId','preserveCleared','evidence']);

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {BUDGETS} from './actual-daily-policy.mjs';
-import {assertAuditedLineage} from './actual-installment-lineage.mjs';
+import {assertAuditedLineage} from './actual-runtime/domain/shared-installment-lineage-policy.ts';
 import {validateImportedAuthorization, validateSubscriptionEvidence} from './actual-runtime/domain/historical-amount-evidence-policy.ts';
 
 const canonical=v=>Array.isArray(v)?v.map(canonical):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,canonical(v[k])])):v;
