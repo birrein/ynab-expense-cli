@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {correctHistoricalAmount} from './actual-historical-amount.mjs';
+import {correctHistoricalAmount} from './actual-runtime/application/historical-amount-operations.ts';
 import {classifyHistoricalAmount} from './actual-runtime/domain/historical-amount-policy.ts';
 
 const old={id:'tx',account:'a',date:'2023-02-12',amount:-999000,payee:'merchant',category:'games',notes:'Dolby Atmos',imported_id:null,is_parent:false,is_child:false,parent_id:null,transfer_id:null,subtransactions:[],reconciled:false,cleared:true,schedule:null};

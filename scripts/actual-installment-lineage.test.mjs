@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {correctHistoricalAmount} from './actual-historical-amount.mjs';
+import {correctHistoricalAmount} from './actual-runtime/application/historical-amount-operations.ts';
 import {classifyHistoricalAmount} from './actual-runtime/domain/historical-amount-policy.ts';
 import {classifyInstallmentDate,amendInstallmentDate} from './actual-installment-date.mjs';
 
