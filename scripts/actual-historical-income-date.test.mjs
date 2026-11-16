@@ -1,6 +1,6 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {createHash} from 'node:crypto';
-import {correctIncomeDate} from './actual-historical-income-date.mjs';
-import {classifyIncomeDate} from './actual-runtime/domain/historical-income-date-policy.ts';
+import {correctIncomeDate} from './actual-runtime/adapters/historical-income-date-adapter.ts';
+import {classifyIncomeDate} from './actual-runtime/domain/historical-income-date-policy.ts';import {BUDGETS} from './actual-daily-policy.mjs';
 import {mkdtempSync,writeFileSync,rmSync,existsSync,readFileSync,readdirSync,mkdirSync,realpathSync} from 'node:fs';import {tmpdir} from 'node:os';import {join} from 'node:path';import {spawnSync} from 'node:child_process';import {fileURLToPath,pathToFileURL} from 'node:url';
 const t={id:'income',account:'checking',date:'2024-08-30',amount:919900,payee:'dsac',category:'subscriptions',notes:'Github Copilot',cleared:false,transfer_id:null,imported_id:null};
 const c={historicalIncomeStatementDate:true,currency:'CLP',oldTransaction:t,newDate:'2024-09-02',oldStatementId:'old-statement',newStatementId:'new-statement',expectedPayeeName:'DSAC',statementCounterparty:'DSAC CHILE SPA',evidence:'Both statements and the historical payer uniquely identify the same credit and bank posting date.'};
@@ -124,4 +124,75 @@ test('completed receipt audit keeps legacy duplicate-readback omission and cross
  assert.throws(()=>classifyIncomeDate(c,s,l),{name:'AssertionError',code:'ERR_ASSERTION',message:'Receipt already used in another audit',actual:false,expected:true,operator:'==',generatedMessage:false});
  assert.deepEqual({candidate:c,snapshot:s,ledger:l},conflictBefore);
  assert.deepEqual({candidate:c,snapshot:s,ledger:{incomeStatementDateCorrections:before.ledger.incomeStatementDateCorrections}},before);
+});
+
+function incomeExecutionDurabilityHarness({lostAck=false,duplicateReadback=false,dashboard=false}={}){
+ const root=mkdtempSync(join(realpathSync(tmpdir()),'income-execution-durability-')),ledgerPath=join(root,'ledger.json'),budgetPath=join(root,'budget.json');
+ const initialLedger={records:{keep:{amount:20200,nested:{untouched:true}}}},budget=clone(s);budget.transactions.push({id:'unrelated',account:'checking',date:'2024-01-01',amount:3100,notes:'immutable unrelated notes'});
+ const events=[],artifacts=[];let expectedPlan='',connects=0,saves=0,dashboardReads=0,retainedLedger,retainedAudit,d;
+ const readJSON=path=>JSON.parse(readFileSync(path,'utf8'));
+ const writeJSON=(path,value)=>writeFileSync(path,JSON.stringify(value));
+ writeJSON(ledgerPath,initialLedger);writeJSON(budgetPath,budget);
+ const api={
+  async sync(){assert.equal(this,api);events.push('sync')},
+  async shutdown(){assert.equal(this,api);events.push('shutdown')},
+  async updateTransaction(id,patch){
+   assert.equal(this,api);events.push('write');assert.deepEqual(patch,{date:c.newDate});
+   assert.equal(readJSON(ledgerPath).incomeStatementDateCorrections?.income?.status,'pending');
+   const state=readJSON(budgetPath),transaction=state.transactions.find(item=>item.id===id);assert.ok(transaction);Object.assign(transaction,patch);writeJSON(budgetPath,state);
+   if(lostAck)throw Error('date acknowledgement lost');
+  },
+ };
+ const ports={
+  connect(syncId){assert.equal(this,d);assert.equal(syncId,BUDGETS.CLP.syncId);events.push('connect');connects++;return{api}},
+  snapshot(){assert.equal(this,d);events.push('snapshot');const state=readJSON(budgetPath);if(duplicateReadback&&connects===3)state.transactions[1]=clone(state.transactions[0]);return state},
+  readState(){assert.equal(this,d);events.push('readState');return readJSON(ledgerPath)},
+  requireRun(){assert.equal(this,d);events.push('requireRun');const state=readJSON(ledgerPath);retainedLedger=state;retainedAudit=state.incomeStatementDateCorrections?.income;return state},
+  save(state){assert.equal(this,d);saves++;events.push('save:'+state.incomeStatementDateCorrections?.income?.status);if(state.incomeStatementDateCorrections?.income?.status==='complete'){assert.equal(state,retainedLedger);assert.equal(state.incomeStatementDateCorrections.income,retainedAudit)}writeJSON(ledgerPath,state)},
+  backup(_api,currency){assert.equal(this,d);assert.equal(currency,'CLP');events.push('backup');return '/backup'},
+  json(path){assert.equal(this,d);events.push('json');artifacts.push(path)},
+ };
+ Object.defineProperty(ports,'budgets',{get(){assert.fail('unused budget port read')}});
+ d=Object.create(ports);
+ Object.defineProperty(d,'expectedPlan',{get(){events.push('expectedPlan');return expectedPlan}});
+ if(dashboard)Object.defineProperty(d,'readDashboard',{get(){dashboardReads++;events.push('dashboard:get');return async function(api){assert.equal(this,d);assert.equal(api,apiObject);events.push('dashboard:call');return[{id:'unchanged-dashboard'}]}}});
+ const apiObject=api;
+ function bytes(){return createHash('sha256').update(readFileSync(ledgerPath)).update(readFileSync(budgetPath)).digest('hex')}
+ async function preview(){const result=await correctIncomeDate(c,false,d);expectedPlan=result.planHash;events.length=0;dashboardReads=0;return result}
+ function dispose(){rmSync(root,{recursive:true,force:true})}
+ return{d,events,artifacts,initialLedger,budget,bytes,preview,dispose,get connects(){return connects},get saves(){return saves},get dashboardReads(){return dashboardReads},readLedger(){return readJSON(ledgerPath)},readBudget(){return readJSON(budgetPath)}};
+}
+
+test('execution durability: dashboard commit and audited retry retain identity, exact results, and no retry writes',async()=>{
+ const h=incomeExecutionDurabilityHarness({dashboard:true});
+ try{
+  await h.preview();
+  assert.deepEqual(await correctIncomeDate(c,true,h.d),{action:'correct',id:'income',verified:true,backup:'/backup'});
+  assert.equal(h.dashboardReads,6);assert.equal(h.events.filter(event=>event==='dashboard:call').length,3);assert.equal(h.saves,2);assert.deepEqual(h.readLedger().records,h.initialLedger.records);assert.equal(h.readLedger().incomeStatementDateCorrections.income.status,'complete');
+  assert.deepEqual(h.readBudget().transactions[0],{...c.oldTransaction,date:c.newDate});
+  const beforeRetry=h.bytes(),readsBeforeRetry=h.dashboardReads;h.events.length=0;
+  assert.deepEqual(await correctIncomeDate(c,true,h.d),{action:'existing',verified:true,backup:'/backup'});
+  assert.deepEqual(h.events,['requireRun','expectedPlan','connect','snapshot','shutdown']);assert.equal(h.dashboardReads,readsBeforeRetry);assert.equal(h.saves,2);assert.equal(h.bytes(),beforeRetry);
+ }finally{h.dispose()}
+});
+
+test('execution durability: lost acknowledgement leaves pending audit and refuses retry without more effects',async()=>{
+ const h=incomeExecutionDurabilityHarness({lostAck:true});
+ try{
+  await h.preview();
+  await assert.rejects(correctIncomeDate(c,true,h.d),{name:'Error',message:'date acknowledgement lost'});
+  assert.equal(h.saves,1);assert.equal(h.readLedger().incomeStatementDateCorrections.income.status,'pending');assert.deepEqual(h.readBudget().transactions[0],{...c.oldTransaction,date:c.newDate});assert.deepEqual(h.artifacts,['/backup/income-statement-date.json']);
+  const beforeRetry=h.bytes();h.events.length=0;
+  await assert.rejects(correctIncomeDate(c,true,h.d),{name:'AssertionError',code:'ERR_ASSERTION',actual:'pending',expected:'complete',operator:'strictEqual',generatedMessage:false,message:"Pending correction requires investigation\n+ actual - expected\n\n+ 'pending'\n- 'complete'\n"});
+  assert.deepEqual(h.events,['requireRun']);assert.equal(h.saves,1);assert.equal(h.bytes(),beforeRetry);
+ }finally{h.dispose()}
+});
+
+test('execution durability: duplicate readback IDs preserve pending audit and refuse completion',async()=>{
+ const h=incomeExecutionDurabilityHarness({duplicateReadback:true});
+ try{
+  await h.preview();
+  await assert.rejects(correctIncomeDate(c,true,h.d),{name:'AssertionError',code:'ERR_ASSERTION',actual:1,expected:2,operator:'strictEqual',generatedMessage:true,message:'Expected values to be strictly equal:\n\n1 !== 2\n'});
+  assert.equal(h.connects,3);assert.equal(h.saves,1);assert.equal(h.readLedger().incomeStatementDateCorrections.income.status,'pending');assert.deepEqual(h.artifacts,['/backup/income-statement-date.json']);assert.deepEqual(h.readBudget().transactions[0],{...c.oldTransaction,date:c.newDate});assert.equal(h.events.at(-1),'shutdown');
+ }finally{h.dispose()}
 });

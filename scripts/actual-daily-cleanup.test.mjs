@@ -36,6 +36,7 @@ for (const failure of ['', 'init', 'download', 'query', 'shutdown']) {
     .replaceAll("'./actual-runtime/adapters/santiago-calendar-clock.ts'", JSON.stringify(new URL('./actual-runtime/adapters/santiago-calendar-clock.ts', import.meta.url).href))
     .replaceAll("'./actual-runtime/adapters/transfer-posting-date-adapter.ts'", JSON.stringify(new URL('./actual-runtime/adapters/transfer-posting-date-adapter.ts', import.meta.url).href))
     .replaceAll("'./actual-runtime/adapters/transfer-date-adapter.ts'", JSON.stringify(new URL('./actual-runtime/adapters/transfer-date-adapter.ts', import.meta.url).href))
+    .replaceAll("'./actual-runtime/adapters/historical-income-date-adapter.ts'", JSON.stringify(new URL('./actual-runtime/adapters/historical-income-date-adapter.ts', import.meta.url).href))
     .replace("'./actual-transaction-notes.mjs'", JSON.stringify(new URL('./actual-transaction-notes.mjs', import.meta.url).href))
     .replace("'./actual-note-tags.mjs'", JSON.stringify(new URL('./actual-note-tags.mjs', import.meta.url).href))
     .replace("'./actual-historical-tags.mjs'", JSON.stringify(new URL('./actual-historical-tags.mjs', import.meta.url).href))
