@@ -5,7 +5,7 @@ async function subject() {
   try {
     const [policy, operations] = await Promise.all([
       import('./actual-runtime/domain/installment-date-policy.ts'),
-      import('./actual-installment-date.mjs'),
+      import('./actual-runtime/application/installment-date-operations.ts'),
     ]);
     return { classifyInstallmentDate: policy.classifyInstallmentDate, amendInstallmentDate: operations.amendInstallmentDate };
   } catch (e) { if (e.code === 'ERR_MODULE_NOT_FOUND') assert.fail('Installment date correction is not implemented'); throw e; }
