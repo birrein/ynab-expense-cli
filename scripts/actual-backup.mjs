@@ -2,15 +2,13 @@
 // Daily Actual Budget backup & retention manager.
 // Exports Finanzas CLP/USD (.zip), state.json, and consistent SQLite/blob copies (excluding YNAB archives)
 // to Google Drive without pruning backups or other runs' evidence.
-import { mkdir, readFile, writeFile, copyFile, cp, rm } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import assert from 'node:assert/strict';
 import { BUDGETS } from './actual-daily-policy.mjs';
 import { createBackupInventory } from './actual-runtime/adapters/backup-inventory-adapter.ts';
 import { createBackupManifest } from './actual-runtime/adapters/backup-manifest-adapter.ts';
 import { createBackupIO } from './actual-runtime/adapters/backup-io-adapter.ts';
 import { createBackupLease } from './actual-runtime/adapters/backup-lease-adapter.ts';
+import { createBackupRuntime } from './actual-runtime/adapters/backup-runtime-adapter.ts';
 
 const pilotDir = process.env.ACTUAL_PILOT_DIR || '/Users/birrein/Actual-pilot';
 const dailyDir = process.env.ACTUAL_DAILY_DIR || join(pilotDir, 'daily');
@@ -47,152 +45,17 @@ const { collectCleanupCandidates, collectDriveRotationCandidates } = createBacku
 
 const buildManifest = createBackupManifest(() => BUDGETS);
 
-async function main() {
+const run = createBackupRuntime(
+  { dailyDir, serverDataDir, serverFilesDir, userFilesDir, backupDest },
+  { owner, budgets: () => BUDGETS, sqliteVacuumInto, resolveActiveFileIds, exportActiveBudgets,
+    collectCleanupCandidates, collectDriveRotationCandidates, buildManifest },
+);
+
+try {
   const commit = hasFlag('--commit');
   const force = hasFlag('--force');
   const dateStr = getOption('--date') || todaySantiago();
-  assert(/^\d{4}-\d{2}-\d{2}$/.test(dateStr), `Invalid --date: ${dateStr}`);
-  const monthStr = dateStr.slice(0, 7);
-  const referenceTimeMs = Date.parse(`${dateStr}T23:59:59Z`);
-
-  const idleStatus = commit
-    ? await owner.acquire()
-    : { waitedForIdleMs: 0, proceededWithActiveRun: await owner.isBusy() };
-
-  const activeGroupIds = Object.values(BUDGETS).map(b => b.syncId);
-  const accountDbPath = join(serverFilesDir, 'account.sqlite');
-  const activeFiles = resolveActiveFileIds(accountDbPath, activeGroupIds);
-
-  const dailyRoot = join(backupDest, 'daily');
-  const monthlyRoot = join(backupDest, 'monthly');
-  const dayTargetDir = join(dailyRoot, dateStr);
-  const monthTargetDir = join(monthlyRoot, monthStr);
-
-  const cleanup = await collectCleanupCandidates(referenceTimeMs);
-
-  if (!commit) {
-    const rotation = await collectDriveRotationCandidates(dailyRoot, monthlyRoot, 30, 12);
-    return {
-      mode: 'dry-run',
-      date: dateStr,
-      targetDailyDir: dayTargetDir,
-      targetMonthlyDir: monthTargetDir,
-      activeFiles,
-      cleanup: {
-        localBackupsCount: cleanup.localBackupsToDelete.length,
-        staleClientsCount: cleanup.staleClientsToDelete.length,
-        staleSnapshotsCount: cleanup.staleSnapshotsToDelete.length,
-      },
-      rotation,
-    };
-  }
-
-  await mkdir(dailyRoot, { recursive: true, mode: 0o700 });
-  await mkdir(monthlyRoot, { recursive: true, mode: 0o700 });
-
-  let created = false;
-  const manifestPath = join(dayTargetDir, 'manifest.json');
-  const monthlyManifestPath = join(monthTargetDir, 'manifest.json');
-  if (force) assert(!existsSync(dayTargetDir) && !existsSync(monthTargetDir), 'Refusing to overwrite existing backup');
-  assert(!existsSync(dayTargetDir) || existsSync(manifestPath), 'Existing daily backup incomplete');
-  assert(!existsSync(monthTargetDir) || existsSync(monthlyManifestPath), 'Existing monthly backup incomplete');
-  if (!existsSync(manifestPath) || force) {
-    const stagingDir = `${dayTargetDir}.tmp-${Date.now()}`;
-    await mkdir(join(stagingDir, 'server-files'), { recursive: true, mode: 0o700 });
-    await mkdir(join(stagingDir, 'user-files'), { recursive: true, mode: 0o700 });
-
-    try {
-      const relativeFiles = [];
-
-      // The server migration registry must accompany the account database.
-      let migrationBytes;
-      try {
-        migrationBytes = await readFile(join(serverDataDir, '.migrate'));
-        const migration = JSON.parse(migrationBytes.toString('utf8'));
-        assert(typeof migration.lastRun === 'string' && migration.lastRun.length > 0);
-        assert(Array.isArray(migration.migrations) && migration.migrations.length > 0);
-      } catch (cause) {
-        throw new Error('Missing or invalid Actual server migration marker', { cause });
-      }
-      await mkdir(join(stagingDir, 'data'), { recursive: true, mode: 0o700 });
-      await writeFile(join(stagingDir, 'data', '.migrate'), migrationBytes, { mode: 0o600 });
-      relativeFiles.push('data/.migrate');
-
-      // 1. Export Finanzas CLP & Finanzas USD (.zip)
-      await exportActiveBudgets(stagingDir);
-      relativeFiles.push('Finanzas-CLP.zip', 'Finanzas-USD.zip');
-
-      // 2. Copy state.json
-      const stateSrc = join(dailyDir, 'state.json');
-      assert(existsSync(stateSrc), `Missing state.json at ${stateSrc}`);
-      await copyFile(stateSrc, join(stagingDir, 'state.json'));
-      relativeFiles.push('state.json');
-
-      // 3. Consistent SQLite copy of server-files/account.sqlite
-      sqliteVacuumInto(accountDbPath, join(stagingDir, 'server-files', 'account.sqlite'));
-      relativeFiles.push('server-files/account.sqlite');
-
-      // 4. Consistent SQLite copy of active group-*.sqlite and file-*.blob in user-files
-      for (const groupId of activeGroupIds) {
-        const groupName = `group-${groupId}.sqlite`;
-        const groupSrc = join(userFilesDir, groupName);
-        assert(existsSync(groupSrc), `Missing ${groupName} in ${userFilesDir}`);
-        sqliteVacuumInto(groupSrc, join(stagingDir, 'user-files', groupName));
-        relativeFiles.push(`user-files/${groupName}`);
-      }
-
-      for (const f of activeFiles) {
-        const blobName = `file-${f.id}.blob`;
-        const blobSrc = join(userFilesDir, blobName);
-        if (existsSync(blobSrc)) {
-          await copyFile(blobSrc, join(stagingDir, 'user-files', blobName));
-          relativeFiles.push(`user-files/${blobName}`);
-        }
-      }
-
-      // 5. Write manifest.json
-      const manifest = await buildManifest(stagingDir, dateStr, relativeFiles);
-      await writeFile(join(stagingDir, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n', { mode: 0o600 });
-
-      await cp(stagingDir, dayTargetDir, { recursive: true });
-      created = true;
-    } finally {
-      await rm(stagingDir, { recursive: true, force: true });
-    }
-  }
-
-  // Promote to monthly backup if current month doesn't have one yet (or if forced)
-  let monthlyCreated = false;
-  if (!existsSync(monthlyManifestPath) || force) {
-    await cp(dayTargetDir, monthTargetDir, { recursive: true });
-    monthlyCreated = true;
-  }
-
-  // Retention requires separate reference-aware review and independent remote verification.
-
-  return {
-    mode: 'commit',
-    date: dateStr,
-    created,
-    monthlyCreated,
-    waitedForIdleMs: idleStatus.waitedForIdleMs,
-    proceededWithActiveRun: idleStatus.proceededWithActiveRun,
-    dailyDir: dayTargetDir,
-    monthlyDir: monthTargetDir,
-    prunedLocal: {
-      backups: 0,
-      staleClients: 0,
-      staleSnapshots: 0,
-    },
-    rotatedDrive: {
-      daily: 0,
-      monthly: 0,
-    },
-  };
-}
-
-try {
-  const result = await main();
+  const result = await run({ commit, force, dateStr });
   console.log(JSON.stringify(result, null, 2));
 } catch (err) {
   console.error(err.message);
