@@ -1,0 +1,169 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, mkdir, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { spawnSync } from 'node:child_process';
+
+const entryURL = new URL('./actual-runtime/actual-daily.ts', import.meta.url);
+const operationsURL = new URL('./actual-daily-operations.mjs', import.meta.url);
+const retiredCandidate = { splitIncidentRecovery: true, currency: 'CLP' };
+const disabledAmendment = 'Split child note amendments disabled: direct child updates can corrupt split amounts and balances.\n';
+
+// Only entry/composition copies run in the child. Relative imports retain their
+// original source identities; the SDK and credential/process/network boundary
+// is intercepted before imports. No production credential logic is rewritten.
+async function fixture(t, candidate) {
+  const root = await mkdtemp(join(await realpath(tmpdir()), 'actual-operational-retirement-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const daily = join(root, 'daily');
+  const copyScripts = join(root, 'scripts');
+  const copyEntry = join(copyScripts, 'actual-runtime', 'actual-daily.ts');
+  const copyOperations = join(copyScripts, 'actual-daily-operations.mjs');
+  const events = join(root, 'events.log');
+  const preload = join(root, 'preload.mjs');
+  const sdk = join(root, 'sdk.mjs');
+  const backup = join(daily, 'backups', '1234567890-CLP');
+  await mkdir(dirname(copyEntry), { recursive: true });
+  await mkdir(backup, { recursive: true });
+  const parent = {
+    id: 'synthetic-parent', account: 'synthetic-account', amount: -1000, sort_order: 9, error: null,
+    subtransactions: [
+      { id: 'synthetic-child', amount: -700, category: 'food', notes: 'net', sort_order: 0 },
+      { id: 'synthetic-sibling', amount: -300, category: 'other', notes: 'unchanged', sort_order: -1 },
+    ],
+  };
+  const budget = { transactions: [parent], balances: { 'synthetic-account': -1000 }, accounts: [] };
+  const incident = {
+    splitChildNoteAmendment: true, currency: 'CLP', oldParent: parent,
+    childId: 'synthetic-child', oldText: 'net', newText: 'gross',
+    oldRecord: { sourceIds: ['synthetic-source'], transactionId: parent.id, status: 'registered' },
+  };
+  const damaged = structuredClone(budget);
+  Object.assign(damaged.transactions[0].subtransactions[0], { amount: 0, category: null, notes: 'gross', sort_order: 9 });
+  damaged.transactions[0].error = { type: 'SplitTransactionError', version: 1, difference: -700 };
+  damaged.balances['synthetic-account'] = -300;
+  const state = {
+    version: 1, dailyStart: '2026-01-01', dailyThrough: '2026-01-02', backfillThrough: '2025-12-31',
+    activeRun: { id: 'synthetic-lease', windows: { daily: { from: '2026-01-03', to: '2026-01-03' } } },
+    records: { 'synthetic-source': incident.oldRecord },
+    runs: [{ id: 'historical-run', report: { completeSearch: true, counter: 7 } }],
+    checkpoints: { synthetic: 11 }, counters: { runs: 4, writes: 8 },
+    splitIncidentRecoveries: {
+      'synthetic-child': { parent: parent.id, preIncidentBackup: backup, recoveryBackup: backup, verifiedAt: '2026-01-01T00:00:00.000Z' },
+    },
+  };
+  const seeds = {
+    'state.json': JSON.stringify(state),
+    'candidate.json': JSON.stringify(candidate),
+    'budget.json': JSON.stringify(damaged),
+    'dashboard.json': '{"widgets":[{"id":"synthetic-widget","amount":1000}]}\n',
+    'counters.json': '{"credential":2,"api":3,"write":5,"sync":7,"backup":11}\n',
+    'backups/1234567890-CLP/budget.zip': Buffer.from([0, 1, 2, 255]),
+    'backups/1234567890-CLP/before.json': JSON.stringify(budget),
+    'backups/1234567890-CLP/split-child-note.json': JSON.stringify({ candidate: incident }),
+    'backups/1234567890-CLP/after.json': JSON.stringify(damaged),
+  };
+  await Promise.all([
+    writeFile(copyEntry, await readFile(entryURL)),
+    writeFile(copyOperations, await readFile(operationsURL)),
+    writeFile(events, ''), writeFile(preload, preloadSource), writeFile(sdk, sdkSource),
+    ...Object.entries(seeds).map(([name, bytes]) => writeFile(join(daily, name), bytes)),
+  ]);
+  async function snapshot(directory = daily, prefix = '') {
+    const result = [];
+    for (const item of (await readdir(directory, { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name))) {
+      const name = prefix + item.name;
+      assert.equal(item.isSymbolicLink(), false, name);
+      if (item.isDirectory()) result.push([name + '/', null], ...await snapshot(join(directory, item.name), name + '/'));
+      else result.push([name, await readFile(join(directory, item.name))]);
+    }
+    return result;
+  }
+  const before = await snapshot();
+  return {
+    async check(command, expectedStderr) {
+      const args = [command, '--file', join(daily, 'candidate.json')];
+      if (command === 'apply') args.push('--run-id', 'synthetic-lease', '--commit');
+      const result = spawnSync(process.execPath, ['--import', preload, copyEntry, ...args], {
+        encoding: 'utf8', timeout: 5000,
+        env: {
+          PATH: dirname(process.execPath), ACTUAL_DAILY_DIR: daily,
+          RETIREMENT_EVENTS: events, RETIREMENT_DAILY: daily,
+          RETIREMENT_ENTRY_ORIGINAL: entryURL.href, RETIREMENT_ENTRY_COPY: pathToFileURL(copyEntry).href,
+          RETIREMENT_OPERATIONS_ORIGINAL: operationsURL.href, RETIREMENT_OPERATIONS_COPY: pathToFileURL(copyOperations).href,
+          RETIREMENT_SDK: pathToFileURL(sdk).href,
+        },
+      });
+      assert.equal(result.error, undefined, 'child must finish without timeout');
+      assert.equal(result.signal, null);
+      // Check all side effects even during RED, before comparing diagnostics.
+      assert.deepEqual(await snapshot(), before, 'state, candidate, counters, budget, dashboard and historical backups must remain byte-identical; no lock/client directories may remain');
+      assert.equal(await readFile(events, 'utf8'), '', 'zero credential/API/financial-write/sync/backup calls');
+      assert.deepEqual({ status: result.status, stdout: result.stdout, stderr: result.stderr }, {
+        status: 1, stdout: '', stderr: expectedStderr,
+      });
+    },
+  };
+}
+
+test('retired split incident recovery reaches the existing unknown-candidate rejection without side effects', async t => {
+  for (const command of ['plan', 'apply']) {
+    await t.test(command, async t => {
+      const f = await fixture(t, retiredCandidate);
+      await f.check(command, 'Invalid date\n');
+    });
+  }
+});
+
+test('retained split child note amendment stays production-blocked through public plan/apply', async t => {
+  for (const command of ['plan', 'apply']) {
+    await t.test(command, async t => {
+      const f = await fixture(t, { splitChildNoteAmendment: true, currency: 'CLP' });
+      await f.check(command, disabledAmendment);
+    });
+  }
+});
+
+const preloadSource = `
+import { registerHooks, syncBuiltinESMExports } from 'node:module';
+import childProcess from 'node:child_process';
+import fs from 'node:fs'; import fsp from 'node:fs/promises';
+import net from 'node:net'; import tls from 'node:tls'; import http from 'node:http'; import https from 'node:https'; import dns from 'node:dns';
+const event = name => fs.appendFileSync(process.env.RETIREMENT_EVENTS, name + '\\n');
+const deny = name => (...args) => { event(name); throw new Error('Offline retirement fixture denied ' + name); };
+for (const key of ['exec', 'execSync', 'execFile', 'execFileSync', 'spawn', 'spawnSync', 'fork']) {
+ childProcess[key] = deny(key === 'execFileSync' ? 'credential/process' : 'process');
+}
+for (const key of ['writeFile', 'appendFile', 'rename', 'copyFile']) {
+ const original = fsp[key];
+ fsp[key] = (...args) => { event('write'); return original(...args); };
+}
+const mkdir = fsp.mkdir;
+fsp.mkdir = (path, ...args) => {
+ if (String(path).startsWith(process.env.RETIREMENT_DAILY + '/backups/')) event('backup');
+ return mkdir(path, ...args);
+};
+net.connect = net.createConnection = net.Socket.prototype.connect = tls.connect = http.request = http.get = https.request = https.get = dns.lookup = deny('network');
+globalThis.fetch = deny('network'); syncBuiltinESMExports();
+registerHooks({resolve(specifier, context, nextResolve) {
+ if (specifier.includes('/node_modules/')) {
+  if (!specifier.endsWith('/@actual-app/api/dist/index.js')) throw new Error('Unexpected offline dependency: ' + specifier);
+  event('api'); return {url:process.env.RETIREMENT_SDK,shortCircuit:true};
+ }
+ const original = context.parentURL === process.env.RETIREMENT_ENTRY_COPY ? process.env.RETIREMENT_ENTRY_ORIGINAL
+  : context.parentURL === process.env.RETIREMENT_OPERATIONS_COPY ? process.env.RETIREMENT_OPERATIONS_ORIGINAL : null;
+ if (original && specifier.startsWith('.')) {
+  const url = new URL(specifier, original).href;
+  if (url === process.env.RETIREMENT_OPERATIONS_ORIGINAL) return {url:process.env.RETIREMENT_OPERATIONS_COPY,shortCircuit:true};
+  return nextResolve(url, context);
+ }
+ return nextResolve(specifier, context);
+}});
+`;
+const sdkSource = `
+import { appendFileSync } from 'node:fs';
+appendFileSync(process.env.RETIREMENT_EVENTS, 'api-import\\n');
+throw new Error('Offline retirement fixture forbids API access');
+`;
