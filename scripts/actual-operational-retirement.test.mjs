@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 
 const entryURL = new URL('./actual-runtime/actual-daily.ts', import.meta.url);
 const operationsURL = new URL('./actual-daily-operations.mjs', import.meta.url);
-const retiredOperations = ['splitIncidentRecovery', 'providerRideDedup', 'uberSplitDuplicate', 'uberCashReconstruction', 'mixedUberCashSplit'];
+const retiredOperations = ['splitIncidentRecovery', 'providerRideDedup', 'uberSplitDuplicate', 'uberCashReconstruction', 'mixedUberCashSplit', 'mixedUberCashComponent', 'mixedUberCashNoteAmendment'];
 const disabledAmendment = 'Split child note amendments disabled: direct child updates can corrupt split amounts and balances.\n';
 
 // Only entry/composition copies run in the child. Relative imports retain their
@@ -79,7 +79,27 @@ async function fixture(t, candidate, pendingLedger = null) {
   };
   state.cashflows = { 'bank:historical-mixed-card': mixedCardRecord };
   state.records.dddd1111 = historicalSplitRecord;
+  const componentCard = {
+    ...mixedCard, id: 'historical-component-card', imported_id: 'bank:historical-component-card',
+    notes: 'Parte de Uber Cash pendiente\nhttps://mail.google.com/mail/u/0/#all/eeee1111\nhttps://drive.google.com/file/d/synthetic-component-statement/view',
+  };
+  const componentRecord = {
+    ...mixedCardRecord, id: componentCard.id, sourceIds: ['eeee1111'],
+    driveFileIds: ['synthetic-component-statement'],
+  };
+  state.cashflows[componentCard.imported_id] = componentRecord;
   const historicalCandidates = {
+    mixedUberCashComponent: {
+      mixedUberCashComponent: true, currency: 'CLP', wallet: 'historical-wallet', receipt: 'eeee1111',
+      statementFileId: 'synthetic-component-statement', cardSourceKey: componentCard.imported_id,
+      cardTransaction: componentCard, cardRecord: componentRecord, amount: -400, total: -900,
+      evidence: 'Synthetic historical receipt and matching card statement establish the wallet component.',
+    },
+    mixedUberCashNoteAmendment: {
+      mixedUberCashNoteAmendment: true, currency: 'CLP', receipt: 'eeee1111',
+      oldText: 'Parte de Uber Cash pendiente', newText: 'Parte de Uber Cash registrada',
+      evidence: 'Synthetic verified component group establishes the shared receipt and card note amendment.',
+    },
     uberCashReconstruction: {
       uberCashReconstruction: true, currency: 'CLP', reference: 'UBERCASH-SYNTHETIC',
       cardAccount: mixedCard.account, walletName: 'Uber Cash - historial parcial',
@@ -126,6 +146,8 @@ async function fixture(t, candidate, pendingLedger = null) {
     ['uberSplitDuplicates', 'uberSplitDuplicate', 'b'],
     ['uberCashReconstructions', 'uberCashReconstruction', 'c'],
     ['mixedUberCashSplits', 'mixedUberCashSplit', 'd'],
+    ['mixedUberCashComponents', 'mixedUberCashComponent', 'e'],
+    ['mixedUberCashNoteAmendments', 'mixedUberCashNoteAmendment', 'f'],
   ]) {
     const planHash = digit.repeat(64);
     state[ledger] = {
@@ -136,6 +158,12 @@ async function fixture(t, candidate, pendingLedger = null) {
         } : operation === 'mixedUberCashSplit' ? {
           id: 'historical-wallet-split', childIds: ['historical-wallet-child-1', 'historical-wallet-child-2'],
           walletSplits: [{ category: 'food', amount: -700 }, { category: 'other', amount: -300 }],
+        } : operation === 'mixedUberCashComponent' ? {
+          id: 'historical-wallet-component',
+        } : operation === 'mixedUberCashNoteAmendment' ? {
+          groupPlanHash: 'e'.repeat(64), walletId: 'historical-wallet-component',
+          oldNotes: componentCard.notes,
+          newNotes: componentCard.notes.replace('Parte de Uber Cash pendiente', 'Parte de Uber Cash registrada'),
         } : {}),
         status: ledger === pendingLedger ? 'pending' : 'complete',
         candidate: historicalCandidates[operation],
@@ -166,6 +194,18 @@ async function fixture(t, candidate, pendingLedger = null) {
       candidate: historicalCandidates.mixedUberCashSplit,
       plan: { action: 'create', walletSplits: state.mixedUberCashSplits.dddd1111.walletSplits, planHash: 'd'.repeat(64) },
     }),
+    'backups/1234567890-CLP/mixed-uber-component.json': JSON.stringify({
+      candidate: historicalCandidates.mixedUberCashComponent,
+      plan: { action: 'create', planHash: 'e'.repeat(64) },
+    }),
+    'backups/1234567890-CLP/mixed-note-amendment.json': JSON.stringify({
+      candidate: historicalCandidates.mixedUberCashNoteAmendment,
+      plan: {
+        action: 'amend', id: componentCard.id, planHash: 'f'.repeat(64),
+        oldNotes: state.mixedUberCashNoteAmendments.eeee1111.oldNotes,
+        newNotes: state.mixedUberCashNoteAmendments.eeee1111.newNotes,
+      },
+    }),
     'backups/1234567890-CLP/uber-split-duplicate.json': JSON.stringify({
       candidate: state.uberSplitDuplicates['b'.repeat(64)].candidate,
       plan: { action: 'retire', planHash: 'b'.repeat(64) },
@@ -178,18 +218,21 @@ async function fixture(t, candidate, pendingLedger = null) {
     ...Object.entries(seeds).map(([name, bytes]) => writeFile(join(daily, name), bytes, { mode: 0o600 })),
   ]);
   async function snapshot(directory = daily, prefix = '') {
-    const result = [[prefix || '/', (await stat(directory)).mode & 0o7777]];
+    const result = [[prefix || '/', 'directory', (await stat(directory)).mode & 0o7777]];
     for (const item of (await readdir(directory, { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name))) {
       const name = prefix + item.name;
       assert.equal(item.isSymbolicLink(), false, name);
       if (item.isDirectory()) result.push(...await snapshot(join(directory, item.name), name + '/'));
-      else result.push([name, (await stat(join(directory, item.name))).mode & 0o7777, await readFile(join(directory, item.name))]);
+      else {
+        assert.equal(item.isFile(), true, name);
+        result.push([name, 'file', (await stat(join(directory, item.name))).mode & 0o7777, await readFile(join(directory, item.name))]);
+      }
     }
     return result;
   }
   const before = await snapshot();
   return {
-    async check(command, expectedStderr) {
+    async check(command, expectedStderr, expectedStdout = '', expectedStatus = 1) {
       const args = [command, '--file', join(daily, 'candidate.json')];
       if (command === 'apply') args.push('--run-id', 'synthetic-lease', '--commit');
       const result = spawnSync(process.execPath, ['--import', preload, copyEntry, ...args], {
@@ -208,7 +251,7 @@ async function fixture(t, candidate, pendingLedger = null) {
       assert.deepEqual(await snapshot(), before, 'state, candidate, counters, budget, dashboard and historical backups must remain byte-identical; no lock/client directories may remain');
       assert.equal(await readFile(events, 'utf8'), '', `zero credential/API/financial-write/sync/backup calls; CLI result: ${JSON.stringify({ status: result.status, stdout: result.stdout, stderr: result.stderr })}`);
       assert.deepEqual({ status: result.status, stdout: result.stdout, stderr: result.stderr }, {
-        status: 1, stdout: '', stderr: expectedStderr,
+        status: expectedStatus, stdout: expectedStdout, stderr: expectedStderr,
       });
     },
   };
@@ -221,6 +264,28 @@ for (const operation of retiredOperations) {
         const f = await fixture(t, { [operation]: true, currency: 'CLP' });
         await f.check(command, 'Invalid date\n');
       });
+    }
+  });
+}
+
+for (const [flag, sourceId, reason] of [
+  ['mixedUberCashComponent', 'eeee1111', 'Source or transaction belongs to mixed Uber Cash component'],
+  ['mixedUberCashNoteAmendment', 'eeee1111', 'Source or transaction belongs to mixed Uber Cash component'],
+  ['mixedUberCashSplit', 'dddd1111', 'Source or transaction belongs to mixed Uber Cash split'],
+]) {
+  test(`historical reservation survives obsolete ${flag} property presence on ordinary candidates`, async t => {
+    for (const value of [undefined, true, false, null]) {
+      for (const command of ['plan', 'apply']) {
+        await t.test(`${command} ${value === undefined ? 'unflagged control' : String(value)}`, async t => {
+          const candidate = {
+            currency: 'CLP', account: 'ordinary', date: '2026-01-01', amount: -100,
+            sourceId, sourceIds: [sourceId], payeeName: 'Coffee', category: 'food', notes: 'Coffee',
+            evidence: 'Synthetic confirmed expense', ...(value === undefined ? {} : { [flag]: value }),
+          };
+          const f = await fixture(t, candidate);
+          await f.check(command, '', JSON.stringify({ action: 'review', reason }, null, 2) + '\n', 0);
+        });
+      }
     }
   });
 }
@@ -246,6 +311,8 @@ test('retained split child note amendment stays production-blocked through publi
 for (const [ledger, message] of [
   ['providerRideDedups', 'Pending provider ride retirement requires investigation\n'],
   ['uberSplitDuplicates', 'Pending Uber split retirement requires investigation\n'],
+  ['mixedUberCashComponents', 'Pending mixed Uber Cash component requires investigation\n'],
+  ['mixedUberCashNoteAmendments', 'Pending mixed Uber Cash component requires investigation\n'],
 ]) {
   test(`historical pending ${ledger} still protects the retained amendment command`, async t => {
     for (const command of ['plan', 'apply']) {
