@@ -2,14 +2,14 @@
 // Daily Actual Budget backup & retention manager.
 // Exports Finanzas CLP/USD (.zip), state.json, and consistent SQLite/blob copies (excluding YNAB archives)
 // to Google Drive without pruning backups or other runs' evidence.
-import { mkdir, mkdtemp, readFile, writeFile, copyFile, cp, rm } from 'node:fs/promises';
+import { mkdir, readFile, writeFile, copyFile, cp, rm } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { BUDGETS } from './actual-daily-policy.mjs';
 import { createBackupInventory } from './actual-runtime/adapters/backup-inventory-adapter.ts';
 import { createBackupManifest } from './actual-runtime/adapters/backup-manifest-adapter.ts';
+import { createBackupIO } from './actual-runtime/adapters/backup-io-adapter.ts';
 
 const pilotDir = process.env.ACTUAL_PILOT_DIR || '/Users/birrein/Actual-pilot';
 const dailyDir = process.env.ACTUAL_DAILY_DIR || join(pilotDir, 'daily');
@@ -38,54 +38,9 @@ const todaySantiago = () =>
 const temporaryClients = [];
 let ownedWriteLock = false;
 
-function getSessionToken() {
-  if (process.env.ACTUAL_SESSION_TOKEN) return process.env.ACTUAL_SESSION_TOKEN.trim();
-  return execFileSync(
-    '/usr/bin/security',
-    ['find-generic-password', '-a', 'actual-server', '-s', 'actual-budget-session-token', '-w'],
-    { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }
-  ).trim();
-}
-
-function sqliteVacuumInto(srcPath, destPath) {
-  assert(existsSync(srcPath), `Missing SQLite file: ${srcPath}`);
-  if (existsSync(destPath)) {
-    throw new Error(`Destination SQLite file already exists: ${destPath}`);
-  }
-  const escaped = destPath.replace(/'/g, "''");
-  execFileSync('/usr/bin/sqlite3', [srcPath, `VACUUM INTO '${escaped}';`], { encoding: 'utf8' });
-  const check = execFileSync('/usr/bin/sqlite3', [destPath, 'PRAGMA integrity_check;'], { encoding: 'utf8' }).trim();
-  assert.equal(check, 'ok', `SQLite integrity check failed for ${destPath}: ${check}`);
-}
-
-function resolveActiveFileIds(accountDbPath, activeGroupIds) {
-  assert(existsSync(accountDbPath), `Missing account.sqlite at ${accountDbPath}`);
-  const quoted = activeGroupIds.map(id => `'${id.replace(/'/g, "''")}'`).join(',');
-  const out = execFileSync(
-    '/usr/bin/sqlite3',
-    ['-json', accountDbPath, `SELECT id, group_id, name FROM files WHERE deleted = 0 AND group_id IN (${quoted});`],
-    { encoding: 'utf8' }
-  ).trim();
-  return out ? JSON.parse(out) : [];
-}
-
-async function exportActiveBudgets(destDir) {
-  const api = await import(apiPath);
-  const token = getSessionToken();
-  for (const [currency, info] of Object.entries(BUDGETS)) {
-    const dataDir = await mkdtemp(join(dailyDir, 'client-backup-'));
-    temporaryClients.push(dataDir);
-    await api.init({ serverURL, sessionToken: token, dataDir });
-    try {
-      await api.downloadBudget(info.syncId);
-      const zipBuffer = await api.exportBudget();
-      const zipName = `Finanzas-${currency}.zip`;
-      await writeFile(join(destDir, zipName), zipBuffer, { mode: 0o600 });
-    } finally {
-      await api.shutdown();
-    }
-  }
-}
+const { sqliteVacuumInto, resolveActiveFileIds, exportActiveBudgets } = createBackupIO({
+  apiPath, dailyDir, serverURL, budgets: () => BUDGETS, temporaryClients,
+});
 
 const { collectCleanupCandidates, collectDriveRotationCandidates } = createBackupInventory(dailyDir, temporaryClients);
 
