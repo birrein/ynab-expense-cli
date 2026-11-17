@@ -6,10 +6,10 @@ import { mkdir, mkdtemp, readFile, writeFile, copyFile, cp, rm } from 'node:fs/p
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { BUDGETS } from './actual-daily-policy.mjs';
 import { createBackupInventory } from './actual-runtime/adapters/backup-inventory-adapter.ts';
+import { createBackupManifest } from './actual-runtime/adapters/backup-manifest-adapter.ts';
 
 const pilotDir = process.env.ACTUAL_PILOT_DIR || '/Users/birrein/Actual-pilot';
 const dailyDir = process.env.ACTUAL_DAILY_DIR || join(pilotDir, 'daily');
@@ -45,14 +45,6 @@ function getSessionToken() {
     ['find-generic-password', '-a', 'actual-server', '-s', 'actual-budget-session-token', '-w'],
     { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }
   ).trim();
-}
-
-async function sha256File(filePath) {
-  const buf = await readFile(filePath);
-  return {
-    size: buf.length,
-    sha256: createHash('sha256').update(buf).digest('hex'),
-  };
 }
 
 function sqliteVacuumInto(srcPath, destPath) {
@@ -97,20 +89,7 @@ async function exportActiveBudgets(destDir) {
 
 const { collectCleanupCandidates, collectDriveRotationCandidates } = createBackupInventory(dailyDir, temporaryClients);
 
-async function buildManifest(baseDir, dateStr, relativePaths) {
-  const files = [];
-  for (const rel of relativePaths.sort()) {
-    const info = await sha256File(join(baseDir, rel));
-    files.push({ path: rel, size: info.size, sha256: info.sha256 });
-  }
-  return {
-    version: 1,
-    date: dateStr,
-    createdAt: new Date().toISOString(),
-    budgets: BUDGETS,
-    files,
-  };
-}
+const buildManifest = createBackupManifest(() => BUDGETS);
 
 async function hasActiveRun() {
   const stateSrc = join(dailyDir, 'state.json');
