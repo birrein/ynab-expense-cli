@@ -47,14 +47,6 @@ async function backup(api,currency,before){
  await writeFile(dir+'/budget.zip',await api.exportBudget(),{mode:0o600,flag:'wx'});
  await json(dir+'/before.json',before);return dir;
 }
-async function readSeriesBackup(dir,currency){
- assert(typeof dir==='string'&&dir.startsWith(root+'/backups/')&&new RegExp('^[0-9]+-'+currency+'$').test(dir.slice((root+'/backups/').length)),'Invalid backup directory');
- const {realpath,stat}=await import('node:fs/promises');assert.equal(await realpath(dir),dir,'Backup path is not canonical');assert((await stat(dir+'/budget.zip')).isFile(),'Original budget backup missing');
- return {before:await readJSON(dir+'/before.json'),candidate:(await readJSON(dir+'/installment-series-dates.json')).candidate};
-}
-async function writeRecoverySnapshot(dir,s){
- const path=dir+'/recovered-after.json';try{await writeFile(path,JSON.stringify(s,null,2)+'\n',{mode:0o600,flag:'wx'})}catch(e){if(e.code!=='EEXIST')throw e;equal(await readJSON(path),s,'Prior recovery snapshot differs')}
-}
 function canonical(v){if(Array.isArray(v))return v.map(canonical);if(v&&typeof v==='object')return Object.fromEntries(Object.keys(v).sort().map(k=>[k,canonical(v[k])]));return v;}
 const equal=(a,b,msg)=>assert.deepEqual(canonical(a),canonical(b),msg);
 function validateLive(c,s){
@@ -101,7 +93,6 @@ async function financial(c,commit){
  if(Object.hasOwn(c,'historicalSplitInstallmentReplacement'))return (await import('./actual-split-installment-replacement.mjs')).replaceSplitInstallments(c,commit,{connect,snapshot,backup,requireRun,readState:state,save,json,today});
  if(Object.hasOwn(c,'historicalCardTotalReplacement'))return (await import('./actual-historical-total-replacement.mjs')).replaceHistoricalTotal(c,commit,{connect,snapshot,backup,requireRun,readState:state,save,json,today});
  if(Object.hasOwn(c,'historicalInstallmentDateCorrection'))return (await import('./actual-runtime/adapters/installment-date-adapter.ts')).amendInstallmentDate(c,commit,{connect,snapshot,backup,requireRun,readState:state,save,json});
- if(Object.hasOwn(c,'recoverInstallmentSeriesAudit'))return (await import('./actual-installment-series-date.mjs')).recoverSeriesAudit(c,commit,{connect,snapshot,requireRun,readState:state,save,readSeriesBackup,writeRecoverySnapshot});
  if(Object.hasOwn(c,'historicalInstallmentSeriesDateCorrection'))return (await import('./actual-runtime/adapters/installment-series-date-adapter.ts')).amendSeriesDates(c,commit,{connect,snapshot,backup,requireRun,readState:state,save,json});
  if(Object.hasOwn(c,'cardRefinancing'))return (await import('./actual-runtime/adapters/card-refinancing-adapter.ts')).createRefinancing(c,commit,{connect,snapshot,backup,requireRun,readState:state,save,json,today,budgets:BUDGETS});
  if(Object.hasOwn(c,'installmentTotalRetirement'))return (await import('./actual-installment-total-dedup.mjs')).retireInstallmentTotal(c,commit,{connect,snapshot,backup,requireRun,readState:state,save,json});
