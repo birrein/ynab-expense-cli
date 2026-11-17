@@ -43,6 +43,7 @@ for (const failure of ['', 'init', 'download', 'query', 'shutdown']) {
     .replace("'./actual-note-tags.mjs'", JSON.stringify(new URL('./actual-note-tags.mjs', import.meta.url).href))
     .replace("'./actual-historical-tags.mjs'", JSON.stringify(new URL('./actual-historical-tags.mjs', import.meta.url).href))
     .replaceAll("'./actual-runtime/domain/statement-credit-policy.ts'", JSON.stringify(new URL('./actual-runtime/domain/statement-credit-policy.ts', import.meta.url).href))
+    .replaceAll("'./actual-runtime/domain/retired-uber-source-guards.ts'", JSON.stringify(new URL('./actual-runtime/domain/retired-uber-source-guards.ts', import.meta.url).href))
     .replace(/const apiPath=.*?;/, `const apiPath=${JSON.stringify(api)};`)
     .replace(/const token=execFileSync[^\n]+/, "const token='isolated-test';");
    const cliDir = join(root, 'cli');
