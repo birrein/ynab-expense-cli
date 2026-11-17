@@ -72,6 +72,51 @@ async function setupIsolatedEnv() {
   return { root, pilotDir, dailyDir, serverFilesDir, userFilesDir, driveBackupDir, apiMockPath };
 }
 
+test('dry-run reports exact ordered inventory without changing synthetic inputs', async () => {
+  const e = await setupIsolatedEnv();
+  try {
+    const cutoff = Date.parse('2026-10-14T23:59:59Z');
+    const backups = join(e.dailyDir, 'backups');
+    for (const name of [`${cutoff - 1}-USD`, `${cutoff}-CLP`, '.hidden', 'fallback']) {
+      const path = join(backups, name);
+      await writeFile(path, name);
+      await utimes(path, (cutoff - 1000) / 1000, (cutoff - 1000) / 1000);
+    }
+    for (const name of ['client-stale', 'client-boundary', 'snapshot-USD-1.json', 'snapshot-EUR-1.json']) {
+      const path = join(e.dailyDir, name);
+      await writeFile(path, name);
+      const time = name === 'client-boundary' ? cutoff : cutoff - 1000;
+      await utimes(path, time / 1000, time / 1000);
+    }
+    for (let i = 32; i >= 1; i--) await mkdir(join(e.driveBackupDir, 'daily', `2026-09-${String(i).padStart(2, '0')}`), { recursive: true });
+    for (let i = 14; i >= 1; i--) await mkdir(join(e.driveBackupDir, 'monthly', `2025-${String(i).padStart(2, '0')}`), { recursive: true });
+    const before = await readdir(e.root, { recursive: true });
+    const result = spawnSync(process.execPath, [scriptPath, '--date', '2026-10-21'], {
+      encoding: 'utf8', env: { ...process.env, ACTUAL_PILOT_DIR: e.pilotDir, ACTUAL_DAILY_DIR: e.dailyDir,
+        ACTUAL_BACKUP_DEST: e.driveBackupDir, ACTUAL_API_PATH: e.apiMockPath, ACTUAL_SESSION_TOKEN: 'test-token' },
+    });
+    const expected = {
+      mode: 'dry-run', date: '2026-10-21',
+      targetDailyDir: join(e.driveBackupDir, 'daily', '2026-10-21'),
+      targetMonthlyDir: join(e.driveBackupDir, 'monthly', '2026-10'),
+      activeFiles: [
+        { id: 'file-clp-id', group_id: '5c58e53d-be34-4968-b944-f5b3b8b3b874', name: 'Finanzas CLP' },
+        { id: 'file-usd-id', group_id: 'da939d35-040a-4a5a-9309-f83aa809a1c6', name: 'Finanzas USD' },
+      ],
+      cleanup: { localBackupsCount: 2, staleClientsCount: 1, staleSnapshotsCount: 1 },
+      rotation: {
+        dailyToDelete: ['2026-09-01', '2026-09-02'].map(n => join(e.driveBackupDir, 'daily', n)),
+        monthlyToDelete: ['2025-01', '2025-02'].map(n => join(e.driveBackupDir, 'monthly', n)),
+      },
+    };
+    assert.equal(result.status, 0);
+    assert.equal(result.stderr, '');
+    assert.equal(result.stdout, JSON.stringify(expected, null, 2) + '\n');
+    assert.deepEqual(await readdir(e.root, { recursive: true }), before);
+    for (const name of [`${cutoff - 1}-USD`, `${cutoff}-CLP`, '.hidden', 'fallback']) assert.equal(await readFile(join(backups, name), 'utf8'), name);
+  } finally { await rm(e.root, { recursive: true, force: true }); }
+});
+
 test('creates daily and monthly backup excluding YNAB files and verifies manifest', async () => {
   const env = await setupIsolatedEnv();
   try {
@@ -195,6 +240,8 @@ test('preserves local transaction backups, clients, snapshots and candidate JSON
     });
     assert.equal(res.status, 0, res.stderr);
 
+    assert.equal(res.stderr, '');
+    assert.deepEqual(JSON.parse(res.stdout).prunedLocal, { backups: 0, staleClients: 0, staleSnapshots: 0 });
     const remainingBackups = await readdir(join(env.dailyDir, 'backups'));
     assert.deepEqual(remainingBackups.sort(), [`${tenDaysAgoMs}-CLP`,`${twoDaysAgoMs}-CLP`].sort());
 
@@ -235,6 +282,8 @@ test('does not rotate older cloud backups automatically', async () => {
     });
     assert.equal(res.status, 0, res.stderr);
 
+    assert.equal(res.stderr, '');
+    assert.deepEqual(JSON.parse(res.stdout).rotatedDrive, { daily: 0, monthly: 0 });
     const dailyDirs = (await readdir(join(env.driveBackupDir, 'daily'))).sort();
     assert.equal(dailyDirs.length, 36);
     assert.equal(dailyDirs[dailyDirs.length - 1], '2026-10-21');

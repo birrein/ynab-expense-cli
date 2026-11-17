@@ -2,13 +2,14 @@
 // Daily Actual Budget backup & retention manager.
 // Exports Finanzas CLP/USD (.zip), state.json, and consistent SQLite/blob copies (excluding YNAB archives)
 // to Google Drive without pruning backups or other runs' evidence.
-import { mkdir, mkdtemp, readFile, writeFile, readdir, stat, copyFile, cp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, writeFile, copyFile, cp, rm } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { BUDGETS } from './actual-daily-policy.mjs';
+import { createBackupInventory } from './actual-runtime/adapters/backup-inventory-adapter.ts';
 
 const pilotDir = process.env.ACTUAL_PILOT_DIR || '/Users/birrein/Actual-pilot';
 const dailyDir = process.env.ACTUAL_DAILY_DIR || join(pilotDir, 'daily');
@@ -94,76 +95,7 @@ async function exportActiveBudgets(destDir) {
   }
 }
 
-async function collectCleanupCandidates(referenceTimeMs) {
-  const sevenDaysMs = 7 * 86400 * 1000;
-  const cutoffMs = referenceTimeMs - sevenDaysMs;
-  const localBackupsToDelete = [];
-  const staleClientsToDelete = [];
-  const staleSnapshotsToDelete = [];
-
-  const txBackupsRoot = join(dailyDir, 'backups');
-  if (existsSync(txBackupsRoot)) {
-    const entries = await readdir(txBackupsRoot);
-    for (const name of entries) {
-      if (name.startsWith('.')) continue;
-      const fullPath = join(txBackupsRoot, name);
-      const m = /^(\d{10,})-(CLP|USD)$/.exec(name);
-      let itemTimeMs = m ? Number(m[1]) : (await stat(fullPath)).mtimeMs;
-      if (itemTimeMs < cutoffMs) {
-        localBackupsToDelete.push(fullPath);
-      }
-    }
-  }
-
-  if (existsSync(dailyDir)) {
-    const entries = await readdir(dailyDir);
-    for (const name of entries) {
-      const fullPath = join(dailyDir, name);
-      if (name.startsWith('client-') && !temporaryClients.includes(fullPath)) {
-        const st = await stat(fullPath);
-        if (st.mtimeMs < cutoffMs) {
-          staleClientsToDelete.push(fullPath);
-        }
-      } else if (/^snapshot-(CLP|USD)-\d+\.json$/.test(name)) {
-        const st = await stat(fullPath);
-        if (st.mtimeMs < cutoffMs) {
-          staleSnapshotsToDelete.push(fullPath);
-        }
-      }
-    }
-  }
-
-  return { localBackupsToDelete, staleClientsToDelete, staleSnapshotsToDelete };
-}
-
-async function collectDriveRotationCandidates(dailyRoot, monthlyRoot, keepDaily = 30, keepMonthly = 12) {
-  const dailyToDelete = [];
-  const monthlyToDelete = [];
-
-  if (existsSync(dailyRoot)) {
-    const dirs = (await readdir(dailyRoot))
-      .filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d))
-      .sort();
-    if (dirs.length > keepDaily) {
-      for (const oldDir of dirs.slice(0, dirs.length - keepDaily)) {
-        dailyToDelete.push(join(dailyRoot, oldDir));
-      }
-    }
-  }
-
-  if (existsSync(monthlyRoot)) {
-    const dirs = (await readdir(monthlyRoot))
-      .filter(d => /^\d{4}-\d{2}$/.test(d))
-      .sort();
-    if (dirs.length > keepMonthly) {
-      for (const oldDir of dirs.slice(0, dirs.length - keepMonthly)) {
-        monthlyToDelete.push(join(monthlyRoot, oldDir));
-      }
-    }
-  }
-
-  return { dailyToDelete, monthlyToDelete };
-}
+const { collectCleanupCandidates, collectDriveRotationCandidates } = createBackupInventory(dailyDir, temporaryClients);
 
 async function buildManifest(baseDir, dateStr, relativePaths) {
   const files = [];
