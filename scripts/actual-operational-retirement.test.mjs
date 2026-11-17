@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 
 const entryURL = new URL('./actual-runtime/actual-daily.ts', import.meta.url);
 const operationsURL = new URL('./actual-daily-operations.mjs', import.meta.url);
-const retiredOperations = ['splitIncidentRecovery', 'providerRideDedup', 'uberSplitDuplicate'];
+const retiredOperations = ['splitIncidentRecovery', 'providerRideDedup', 'uberSplitDuplicate', 'uberCashReconstruction', 'mixedUberCashSplit'];
 const disabledAmendment = 'Split child note amendments disabled: direct child updates can corrupt split amounts and balances.\n';
 
 // Only entry/composition copies run in the child. Relative imports retain their
@@ -54,7 +54,53 @@ async function fixture(t, candidate, pendingLedger = null) {
       'synthetic-child': { parent: parent.id, preIncidentBackup: backup, recoveryBackup: backup, verifiedAt: '2026-01-01T00:00:00.000Z' },
     },
   };
+  const mixedCard = {
+    id: 'historical-mixed-card', account: 'historical-card', date: '2025-12-10',
+    amount: -500, payee: 'historical-uber', category: 'transport',
+  };
+  const mixedCardRecord = {
+    status: 'registered', verifiedAt: '2026-01-01T00:00:00.000Z', type: 'expense',
+    id: mixedCard.id, account: mixedCard.account, date: mixedCard.date,
+    amount: mixedCard.amount, category: mixedCard.category, sourceIds: ['cccc4444'],
+  };
+  const historicalSplit = {
+    ...parent, id: 'historical-card-split', account: 'historical-card', date: '2025-12-11',
+    payee: 'historical-uber-eats', category: null, is_parent: true,
+    imported_id: 'gmail:dddd1111', notes: '/dddd1111 /synthetic-statement',
+    subtransactions: parent.subtransactions.map(child => ({
+      ...child, id: 'historical-' + child.id, account: 'historical-card',
+      parent_id: 'historical-card-split', is_child: true,
+    })),
+  };
+  const historicalSplitRecord = {
+    status: 'registered', verifiedAt: '2026-01-01T00:00:00.000Z', currency: 'CLP',
+    transactionId: historicalSplit.id, account: historicalSplit.account,
+    date: historicalSplit.date, amount: historicalSplit.amount, category: null, sourceIds: ['dddd1111'],
+  };
+  state.cashflows = { 'bank:historical-mixed-card': mixedCardRecord };
+  state.records.dddd1111 = historicalSplitRecord;
   const historicalCandidates = {
+    uberCashReconstruction: {
+      uberCashReconstruction: true, currency: 'CLP', reference: 'UBERCASH-SYNTHETIC',
+      cardAccount: mixedCard.account, walletName: 'Uber Cash - historial parcial',
+      payee: mixedCard.payee, category: mixedCard.category, statementFileId: 'synthetic-statement',
+      funding: { date: '2025-12-01', amount: -1000, sourceIds: ['cccc0001', 'cccc0002'] },
+      rides: [
+        { date: '2025-12-02', amount: -100, sourceId: 'cccc1111' },
+        { date: '2025-12-03', amount: -200, sourceId: 'cccc2222' },
+        { date: '2025-12-04', amount: -300, sourceId: 'cccc3333' },
+        { date: mixedCard.date, amount: -400, sourceId: 'cccc4444', total: -900,
+          cardSourceKey: 'bank:historical-mixed-card', cardTransaction: mixedCard, cardRecord: mixedCardRecord },
+      ],
+      evidence: 'Synthetic historical funding and four independently evidenced rides.',
+    },
+    mixedUberCashSplit: {
+      mixedUberCashSplit: true, currency: 'CLP', wallet: 'historical-wallet', receipt: 'dddd1111',
+      statementFileId: 'synthetic-statement', cardTransaction: historicalSplit, cardRecord: historicalSplitRecord,
+      amount: -1000, total: -2000,
+      categoryWeights: [{ category: 'food', weight: 7 }, { category: 'other', weight: 3 }],
+      evidence: 'Synthetic historical receipt and independently verified card split.',
+    },
     providerRideDedup: {
       providerRideDedup: true, currency: 'CLP',
       old: { id: 'synthetic-old-ride', account: parent.account, amount: -1000, date: '2025-12-20', cleared: false },
@@ -78,10 +124,19 @@ async function fixture(t, candidate, pendingLedger = null) {
   for (const [ledger, operation, digit] of [
     ['providerRideDedups', 'providerRideDedup', 'a'],
     ['uberSplitDuplicates', 'uberSplitDuplicate', 'b'],
+    ['uberCashReconstructions', 'uberCashReconstruction', 'c'],
+    ['mixedUberCashSplits', 'mixedUberCashSplit', 'd'],
   ]) {
     const planHash = digit.repeat(64);
     state[ledger] = {
-      [planHash]: {
+      [historicalCandidates[operation].reference ?? historicalCandidates[operation].receipt ?? planHash]: {
+        ...(operation === 'uberCashReconstruction' ? {
+          stage: 'verified', walletId: 'historical-wallet',
+          ids: ['historical-funding', 'historical-transfer', 'historical-ride-1', 'historical-ride-2', 'historical-ride-3', 'historical-ride-4'],
+        } : operation === 'mixedUberCashSplit' ? {
+          id: 'historical-wallet-split', childIds: ['historical-wallet-child-1', 'historical-wallet-child-2'],
+          walletSplits: [{ category: 'food', amount: -700 }, { category: 'other', amount: -300 }],
+        } : {}),
         status: ledger === pendingLedger ? 'pending' : 'complete',
         candidate: historicalCandidates[operation],
         planHash, backup, verifiedAt: '2026-01-01T00:00:00.000Z',
@@ -102,6 +157,14 @@ async function fixture(t, candidate, pendingLedger = null) {
     'backups/1234567890-CLP/provider-ride-dedup.json': JSON.stringify({
       candidate: state.providerRideDedups['a'.repeat(64)].candidate,
       plan: { action: 'retire', planHash: 'a'.repeat(64) },
+    }),
+    'backups/1234567890-CLP/uber-cash-reconstruction.json': JSON.stringify({
+      candidate: historicalCandidates.uberCashReconstruction,
+      plan: { action: 'reconstruct', funding: 1000, expenses: 1000, cardDelta: -1000, walletDelta: 0, planHash: 'c'.repeat(64) },
+    }),
+    'backups/1234567890-CLP/mixed-uber-split.json': JSON.stringify({
+      candidate: historicalCandidates.mixedUberCashSplit,
+      plan: { action: 'create', walletSplits: state.mixedUberCashSplits.dddd1111.walletSplits, planHash: 'd'.repeat(64) },
     }),
     'backups/1234567890-CLP/uber-split-duplicate.json': JSON.stringify({
       candidate: state.uberSplitDuplicates['b'.repeat(64)].candidate,
