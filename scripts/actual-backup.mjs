@@ -10,6 +10,7 @@ import { BUDGETS } from './actual-daily-policy.mjs';
 import { createBackupInventory } from './actual-runtime/adapters/backup-inventory-adapter.ts';
 import { createBackupManifest } from './actual-runtime/adapters/backup-manifest-adapter.ts';
 import { createBackupIO } from './actual-runtime/adapters/backup-io-adapter.ts';
+import { createBackupLease } from './actual-runtime/adapters/backup-lease-adapter.ts';
 
 const pilotDir = process.env.ACTUAL_PILOT_DIR || '/Users/birrein/Actual-pilot';
 const dailyDir = process.env.ACTUAL_DAILY_DIR || join(pilotDir, 'daily');
@@ -36,7 +37,7 @@ const todaySantiago = () =>
   }).format(new Date());
 
 const temporaryClients = [];
-let ownedWriteLock = false;
+const owner = createBackupLease(dailyDir, temporaryClients);
 
 const { sqliteVacuumInto, resolveActiveFileIds, exportActiveBudgets } = createBackupIO({
   apiPath, dailyDir, serverURL, budgets: () => BUDGETS, temporaryClients,
@@ -45,34 +46,6 @@ const { sqliteVacuumInto, resolveActiveFileIds, exportActiveBudgets } = createBa
 const { collectCleanupCandidates, collectDriveRotationCandidates } = createBackupInventory(dailyDir, temporaryClients);
 
 const buildManifest = createBackupManifest(() => BUDGETS);
-
-async function hasActiveRun() {
-  const stateSrc = join(dailyDir, 'state.json');
-  if (!existsSync(stateSrc)) return false;
-  try {
-    const st = JSON.parse(await readFile(stateSrc, 'utf8'));
-    return Boolean(st && st.activeRun);
-  } catch {
-    return true;
-  }
-}
-
-async function isDailyRunBusy() {
-  return existsSync(join(dailyDir, 'write.lock')) || await hasActiveRun();
-}
-
-async function waitForDailyIdle() {
-  const pollMs = Number(process.env.ACTUAL_BACKUP_POLL_MS) || 15000;
-  const maxWaitMs = Number(process.env.ACTUAL_BACKUP_MAX_WAIT_MS) || 20 * 60 * 1000;
-  const start = Date.now();
-  while (await isDailyRunBusy()) {
-    if (Date.now() - start >= maxWaitMs) {
-      return { waitedForIdleMs: Date.now() - start, proceededWithActiveRun: true };
-    }
-    await new Promise(resolve => setTimeout(resolve, pollMs));
-  }
-  return { waitedForIdleMs: Date.now() - start, proceededWithActiveRun: false };
-}
 
 async function main() {
   const commit = hasFlag('--commit');
@@ -83,15 +56,8 @@ async function main() {
   const referenceTimeMs = Date.parse(`${dateStr}T23:59:59Z`);
 
   const idleStatus = commit
-    ? await waitForDailyIdle()
-    : { waitedForIdleMs: 0, proceededWithActiveRun: await isDailyRunBusy() };
-  if (commit) {
-    assert(!idleStatus.proceededWithActiveRun, 'Active run or write lock did not clear');
-    // Use the adapter's atomic lock, and recheck the lease after acquiring it.
-    await mkdir(join(dailyDir, 'write.lock'), { mode: 0o700 });
-    ownedWriteLock = true;
-    assert(!await hasActiveRun(), 'Active run started before backup acquired the lock');
-  }
+    ? await owner.acquire()
+    : { waitedForIdleMs: 0, proceededWithActiveRun: await owner.isBusy() };
 
   const activeGroupIds = Object.values(BUDGETS).map(b => b.syncId);
   const accountDbPath = join(serverFilesDir, 'account.sqlite');
@@ -232,12 +198,5 @@ try {
   console.error(err.message);
   process.exitCode = 1;
 } finally {
-  for (const dir of temporaryClients) {
-    try {
-      await rm(dir, { recursive: true, force: true });
-    } catch (e) {
-      console.error(`Warning: temporary client cleanup failed for ${dir}: ${e.message}`);
-    }
-  }
-  if (ownedWriteLock) await rm(join(dailyDir, 'write.lock'), { recursive: true });
+  await owner.cleanup();
 }
