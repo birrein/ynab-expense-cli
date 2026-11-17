@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, readdir, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -8,13 +8,13 @@ import { spawnSync } from 'node:child_process';
 
 const entryURL = new URL('./actual-runtime/actual-daily.ts', import.meta.url);
 const operationsURL = new URL('./actual-daily-operations.mjs', import.meta.url);
-const retiredCandidate = { splitIncidentRecovery: true, currency: 'CLP' };
+const retiredOperations = ['splitIncidentRecovery', 'providerRideDedup', 'uberSplitDuplicate'];
 const disabledAmendment = 'Split child note amendments disabled: direct child updates can corrupt split amounts and balances.\n';
 
 // Only entry/composition copies run in the child. Relative imports retain their
 // original source identities; the SDK and credential/process/network boundary
 // is intercepted before imports. No production credential logic is rewritten.
-async function fixture(t, candidate) {
+async function fixture(t, candidate, pendingLedger = null) {
   const root = await mkdtemp(join(await realpath(tmpdir()), 'actual-operational-retirement-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const daily = join(root, 'daily');
@@ -54,6 +54,40 @@ async function fixture(t, candidate) {
       'synthetic-child': { parent: parent.id, preIncidentBackup: backup, recoveryBackup: backup, verifiedAt: '2026-01-01T00:00:00.000Z' },
     },
   };
+  const historicalCandidates = {
+    providerRideDedup: {
+      providerRideDedup: true, currency: 'CLP',
+      old: { id: 'synthetic-old-ride', account: parent.account, amount: -1000, date: '2025-12-20', cleared: false },
+      retained: { id: 'synthetic-kept-ride', account: parent.account, amount: -1000, date: '2025-12-10', cleared: true },
+      providerArchive: join(backup, 'synthetic-provider.zip'), providerSha256: 'c'.repeat(64),
+      trip: { timestamp: '2025-12-10 12:00:00', amount: -1000, currency: 'CLP', cardLast4: '0000' },
+      statementIds: ['synthetic-statement-one', 'synthetic-statement-two'], receiptMessageId: 'aaaaaaaa',
+      routeToken: 'synthetic route', evidence: 'Synthetic provider ride evidence for a historical audit.',
+    },
+    uberSplitDuplicate: {
+      uberSplitDuplicate: true, currency: 'CLP', oldParent: { ...parent, id: 'synthetic-old-split' },
+      retainedParent: parent, retainedRecord: incident.oldRecord,
+      receiptMessageId: 'bbbbbbbb', statementFileId: 'synthetic-statement',
+      providerArchive: join(backup, 'synthetic-provider.zip'), providerSha256: 'c'.repeat(64),
+      order: { id: 'synthetic-order', merchant: 'Synthetic merchant', timestamp: '2025-12-10 12:00:00',
+        item: 'Synthetic food item', itemQuantity: 1, itemAmount: 700,
+        oldChildId: 'synthetic-child', noteToken: 'Synthetic food' },
+      evidence: 'Synthetic split duplicate evidence for a historical audit.',
+    },
+  };
+  for (const [ledger, operation, digit] of [
+    ['providerRideDedups', 'providerRideDedup', 'a'],
+    ['uberSplitDuplicates', 'uberSplitDuplicate', 'b'],
+  ]) {
+    const planHash = digit.repeat(64);
+    state[ledger] = {
+      [planHash]: {
+        status: ledger === pendingLedger ? 'pending' : 'complete',
+        candidate: historicalCandidates[operation],
+        planHash, backup, verifiedAt: '2026-01-01T00:00:00.000Z',
+      },
+    };
+  }
   const seeds = {
     'state.json': JSON.stringify(state),
     'candidate.json': JSON.stringify(candidate),
@@ -61,23 +95,32 @@ async function fixture(t, candidate) {
     'dashboard.json': '{"widgets":[{"id":"synthetic-widget","amount":1000}]}\n',
     'counters.json': '{"credential":2,"api":3,"write":5,"sync":7,"backup":11}\n',
     'backups/1234567890-CLP/budget.zip': Buffer.from([0, 1, 2, 255]),
+    'backups/1234567890-CLP/synthetic-provider.zip': Buffer.from([80, 75, 0, 255]),
     'backups/1234567890-CLP/before.json': JSON.stringify(budget),
     'backups/1234567890-CLP/split-child-note.json': JSON.stringify({ candidate: incident }),
     'backups/1234567890-CLP/after.json': JSON.stringify(damaged),
+    'backups/1234567890-CLP/provider-ride-dedup.json': JSON.stringify({
+      candidate: state.providerRideDedups['a'.repeat(64)].candidate,
+      plan: { action: 'retire', planHash: 'a'.repeat(64) },
+    }),
+    'backups/1234567890-CLP/uber-split-duplicate.json': JSON.stringify({
+      candidate: state.uberSplitDuplicates['b'.repeat(64)].candidate,
+      plan: { action: 'retire', planHash: 'b'.repeat(64) },
+    }),
   };
   await Promise.all([
     writeFile(copyEntry, await readFile(entryURL)),
     writeFile(copyOperations, await readFile(operationsURL)),
     writeFile(events, ''), writeFile(preload, preloadSource), writeFile(sdk, sdkSource),
-    ...Object.entries(seeds).map(([name, bytes]) => writeFile(join(daily, name), bytes)),
+    ...Object.entries(seeds).map(([name, bytes]) => writeFile(join(daily, name), bytes, { mode: 0o600 })),
   ]);
   async function snapshot(directory = daily, prefix = '') {
-    const result = [];
+    const result = [[prefix || '/', (await stat(directory)).mode & 0o7777]];
     for (const item of (await readdir(directory, { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name))) {
       const name = prefix + item.name;
       assert.equal(item.isSymbolicLink(), false, name);
-      if (item.isDirectory()) result.push([name + '/', null], ...await snapshot(join(directory, item.name), name + '/'));
-      else result.push([name, await readFile(join(directory, item.name))]);
+      if (item.isDirectory()) result.push(...await snapshot(join(directory, item.name), name + '/'));
+      else result.push([name, (await stat(join(directory, item.name))).mode & 0o7777, await readFile(join(directory, item.name))]);
     }
     return result;
   }
@@ -100,7 +143,7 @@ async function fixture(t, candidate) {
       assert.equal(result.signal, null);
       // Check all side effects even during RED, before comparing diagnostics.
       assert.deepEqual(await snapshot(), before, 'state, candidate, counters, budget, dashboard and historical backups must remain byte-identical; no lock/client directories may remain');
-      assert.equal(await readFile(events, 'utf8'), '', 'zero credential/API/financial-write/sync/backup calls');
+      assert.equal(await readFile(events, 'utf8'), '', `zero credential/API/financial-write/sync/backup calls; CLI result: ${JSON.stringify({ status: result.status, stdout: result.stdout, stderr: result.stderr })}`);
       assert.deepEqual({ status: result.status, stdout: result.stdout, stderr: result.stderr }, {
         status: 1, stdout: '', stderr: expectedStderr,
       });
@@ -108,10 +151,21 @@ async function fixture(t, candidate) {
   };
 }
 
-test('retired split incident recovery reaches the existing unknown-candidate rejection without side effects', async t => {
+for (const operation of retiredOperations) {
+  test(`retired ${operation} reaches the existing unknown-candidate rejection without side effects`, async t => {
+    for (const command of ['plan', 'apply']) {
+      await t.test(command, async t => {
+        const f = await fixture(t, { [operation]: true, currency: 'CLP' });
+        await f.check(command, 'Invalid date\n');
+      });
+    }
+  });
+}
+
+test('existing unknown candidate rejection is preserved with completed historical audits', async t => {
   for (const command of ['plan', 'apply']) {
     await t.test(command, async t => {
-      const f = await fixture(t, retiredCandidate);
+      const f = await fixture(t, { currency: 'CLP' });
       await f.check(command, 'Invalid date\n');
     });
   }
@@ -125,6 +179,20 @@ test('retained split child note amendment stays production-blocked through publi
     });
   }
 });
+
+for (const [ledger, message] of [
+  ['providerRideDedups', 'Pending provider ride retirement requires investigation\n'],
+  ['uberSplitDuplicates', 'Pending Uber split retirement requires investigation\n'],
+]) {
+  test(`historical pending ${ledger} still protects the retained amendment command`, async t => {
+    for (const command of ['plan', 'apply']) {
+      await t.test(command, async t => {
+        const f = await fixture(t, { splitChildNoteAmendment: true, currency: 'CLP' }, ledger);
+        await f.check(command, command === 'apply' ? message : disabledAmendment);
+      });
+    }
+  });
+}
 
 const preloadSource = `
 import { registerHooks, syncBuiltinESMExports } from 'node:module';
