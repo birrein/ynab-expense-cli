@@ -4,7 +4,7 @@ import {mkdtemp,mkdir,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import * as api from './actual-runtime/node_modules/@actual-app/api/dist/index.js';
-import {registerDatedSplitRefund} from './actual-dated-split-refund.mjs';
+import {registerDatedSplitRefund} from './actual-runtime/application/dated-split-refund-operations.ts';
 
 // Real API against a temporary local budget; never connects to the user's server.
 test('official Actual API preserves positive and negative linked splits and net balance',async()=>{
