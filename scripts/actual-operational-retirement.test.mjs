@@ -9,7 +9,6 @@ import { spawnSync } from 'node:child_process';
 const entryURL = new URL('./actual-runtime/actual-daily.ts', import.meta.url);
 const operationsURL = new URL('./actual-daily-operations.mjs', import.meta.url);
 const retiredOperations = ['splitIncidentRecovery', 'providerRideDedup', 'uberSplitDuplicate', 'uberCashReconstruction', 'mixedUberCashSplit', 'mixedUberCashComponent', 'mixedUberCashNoteAmendment'];
-const disabledAmendment = 'Split child note amendments disabled: direct child updates can corrupt split amounts and balances.\n';
 
 // Only entry/composition copies run in the child. Relative imports retain their
 // original source identities; the SDK and credential/process/network boundary
@@ -232,9 +231,9 @@ async function fixture(t, candidate, pendingLedger = null) {
   }
   const before = await snapshot();
   return {
-    async check(command, expectedStderr, expectedStdout = '', expectedStatus = 1) {
+    async check(command, expectedStderr, expectedStdout = '', expectedStatus = 1, runId = 'synthetic-lease') {
       const args = [command, '--file', join(daily, 'candidate.json')];
-      if (command === 'apply') args.push('--run-id', 'synthetic-lease', '--commit');
+      if (command === 'apply') args.push('--run-id', runId, '--commit');
       const result = spawnSync(process.execPath, ['--import', preload, copyEntry, ...args], {
         encoding: 'utf8', timeout: 5000,
         env: {
@@ -299,11 +298,11 @@ test('existing unknown candidate rejection is preserved with completed historica
   }
 });
 
-test('retained split child note amendment stays production-blocked through public plan/apply', async t => {
+test('retained split child note amendment requires a fresh matching lease through public plan/apply', async t => {
   for (const command of ['plan', 'apply']) {
     await t.test(command, async t => {
       const f = await fixture(t, { splitChildNoteAmendment: true, currency: 'CLP' });
-      await f.check(command, disabledAmendment);
+      await f.check(command, command === 'plan' ? '--run-id required\n' : 'Run lease missing or owned by another execution\n', '', 1, 'wrong-owner');
     });
   }
 });
@@ -318,7 +317,7 @@ for (const [ledger, message] of [
     for (const command of ['plan', 'apply']) {
       await t.test(command, async t => {
         const f = await fixture(t, { splitChildNoteAmendment: true, currency: 'CLP' }, ledger);
-        await f.check(command, command === 'apply' ? message : disabledAmendment);
+        await f.check(command, command === 'apply' ? message : '--run-id required\n');
       });
     }
   });

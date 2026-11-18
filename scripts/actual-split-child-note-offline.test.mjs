@@ -166,3 +166,78 @@ function snapshotValue(b){return{accounts:b.accounts,transactions:b.transactions
 function errorText(fn){try{fn();}catch(e){return e.message+'\n';}assert.fail('Expected oracle rejection');}
 
 // Public CLI integration
+
+for(const linked of [false,true])test(`public CLI ${linked?'paired':'ordinary'} plan/apply/replay uses original candidate and exact artifacts`,async()=>{
+  const f=await fixture(linked),p=structuredClone(f.candidate);
+  const planned=f.cli('plan',argsFor('plan'));assert.equal(planned.status,0,planned.stderr);
+  const plan=JSON.parse(planned.stdout);success(planned,{...decision(f),verified:true,backup:plan.backup,candidate:p});
+  assert.deepEqual(await f.load('state'),f.state);assert.deepEqual(await f.load('budget'),f.budget);
+  assert.deepEqual(await f.counts(),{writes:0,backups:1,saves:0});
+  const applied=f.cli('apply',argsFor('apply'));assert.equal(applied.status,0,applied.stderr);
+  const result=JSON.parse(applied.stdout);success(applied,{...decision(f),verified:true,backup:result.backup});
+  const state=await f.load('state'),audit=state.splitChildNoteAmendments.c;
+  assert.deepEqual(state,{...f.state,splitChildNoteAmendments:{c:{candidate:p,backup:result.backup,verifiedAt:audit.verifiedAt}}});
+  assert(Number.isFinite(Date.parse(audit.verifiedAt)));assert.deepEqual(await f.load('budget'),amendedBudget(f));
+  assert.deepEqual(JSON.parse(await readFile(join(result.backup,'split-child-note-amendment.json'),'utf8')),{candidate:p,...decision(f)});
+  const before=JSON.parse(await readFile(join(result.backup,'before.json'),'utf8')),after=JSON.parse(await readFile(join(result.backup,'after.json'),'utf8'));
+  assert.deepEqual(before,snapshotValue(f.budget));assert.deepEqual(after,snapshotValue(amendedBudget(f)));
+  const later=amendedBudget(f);later.balances.b=999;await f.json(f.paths.budget,later);
+  const counts=await f.counts(),files=await readdir(join(f.daily,'backups'));
+  success(f.cli('apply',argsFor('apply')),{...decision(f,'existing'),verified:true,backup:result.backup});
+  assert.deepEqual(await f.counts(),counts);assert.deepEqual(await readdir(join(f.daily,'backups')),files);
+  assert.deepEqual(await f.load('state'),state);assert.deepEqual(await f.load('budget'),later);
+  assert.equal((await readFile(f.paths.events,'utf8')).includes('DENIED'),false);
+  assert.deepEqual(await f.load('candidate'),p);
+});
+
+test('public plan/apply acquire/reuse lock and enforce fresh leases, pending scopes and nested reservations before SDK',async()=>{
+  for(const command of ['plan','apply'])for(const kind of ['missing','wrong','lock','pending','pending-mixed','pending-debt','statement-reserved','mixed-reserved','reserved']){
+    const f=await fixture(),options=kind==='missing'?(command==='apply'?['--commit']:[]):argsFor(command);
+    let expected={status:1,stdout:'',stderr:'--run-id required\n'};
+    if(kind==='wrong'){options[1]='other';expected.stderr='Run lease missing or owned by another execution\n';}
+    if(kind==='lock'){await mkdir(join(f.daily,'write.lock'));expected.stderr=`EEXIST: file already exists, mkdir '${join(f.daily,'write.lock')}'\n`;}
+    if(kind==='pending'){await f.json(f.paths.state,{...f.state,providerRideDedups:{p:{status:'pending'}}});expected.stderr='Pending provider ride retirement requires investigation\n';}
+    if(kind==='pending-mixed'){await f.json(f.paths.state,{...f.state,mixedUberCashComponents:{p:{status:'pending'}}});expected.stderr='Pending mixed Uber Cash component requires investigation\n';}
+    if(kind==='pending-debt'){await f.json(f.paths.state,{...f.state,crossCurrencyDebtTransfers:{p:{status:'pending'}}});expected.stderr='Pending cross-currency debt transfer requires investigation\n';}
+    if(kind==='statement-reserved'){await f.json(f.paths.state,{...f.state,statementCredits:{mail:{status:'complete'}}});
+      expected={status:0,stdout:JSON.stringify({action:'review',reason:'Source or transaction belongs to statement credit'},null,2)+'\n',stderr:''};}
+    if(kind==='mixed-reserved'){await f.json(f.paths.state,{...f.state,mixedUberCashComponents:{p:{status:'complete',candidate:{cardTransaction:{id:'p'}}}}});
+      expected={status:0,stdout:JSON.stringify({action:'review',reason:'Source or transaction belongs to mixed Uber Cash component'},null,2)+'\n',stderr:''};}
+    if(kind==='reserved'){await f.json(f.paths.state,{...f.state,uberCashReconstructions:{old:{status:'complete',candidate:{rides:[{sourceId:'mail'}]}}}});
+      expected={status:0,stdout:JSON.stringify({action:'review',reason:'Source belongs to Uber Cash reconstruction'},null,2)+'\n',stderr:''};}
+    const state=await f.load('state');assert.deepEqual(f.cli(command,options),expected);
+    assert.deepEqual(await f.load('state'),state);assert.deepEqual(await f.load('budget'),f.budget);
+    assert.deepEqual(await f.counts(),{writes:0,backups:0,saves:0});assert.equal(await readFile(f.paths.events,'utf8'),'');
+    assert.deepEqual((await readdir(f.daily)).sort(),kind==='lock'?['state.json','write.lock']:['state.json']);
+  }
+});
+
+test('public policy/month rejections preserve stored state/budget/counters, with exact diagnostics',async()=>{
+  for(const command of ['plan','apply'])for(const kind of ['metadata','normalization','months']){
+    const f=await fixture(true),originalBudget=await f.load('budget');let stderr='Incomplete budget month coverage\n';
+    if(kind==='months')await f.json(f.paths.faults,{missingMonth:true});
+    else{
+      if(kind==='metadata')f.candidate.oldText='reference=protected';else f.candidate.oldParent.subtransactions[1].cleared=true;
+      await f.json(f.paths.candidate,f.candidate);
+      stderr=errorText(()=>classifySplitChildNote(f.candidate,f.budget,f.state,{CLP:{}}));
+    }
+    assert.deepEqual(f.cli(command,argsFor(command)),{status:1,stdout:'',stderr});
+    assert.deepEqual(await f.load('state'),f.state);assert.deepEqual(await f.load('budget'),originalBudget);
+    assert.deepEqual(await f.counts(),{writes:0,backups:0,saves:0});
+  }
+});
+
+test('public normal-sync drift/readback conflicts abort audit without rollback or hidden comparisons',async()=>{
+  for(const command of ['plan','apply'])for(const kind of ['drift','readback','scope']){
+    const f=await fixture(true);await f.json(f.paths.faults,{[kind]:true});
+    const expected=kind==='readback'&&command==='apply'?amendedBudget(f):structuredClone(f.budget);
+    const actual=structuredClone(expected);if(kind!=='scope')actual.balances.a++;
+    const message=kind==='drift'?'Budget changed before amendment':'Unrelated budget state changed';
+    const stderr=kind==='scope'?'Pending provider ride retirement requires investigation\n'
+      :errorText(()=>assert.deepEqual(snapshotValue(actual),snapshotValue(expected),message));
+    assert.deepEqual(f.cli(command,argsFor(command)),{status:1,stdout:'',stderr});
+    assert.deepEqual(await f.load('state'),kind==='scope'?{...f.state,providerRideDedups:{external:{status:'pending'}}}:f.state);
+    assert.deepEqual(await f.load('budget'),actual);
+    assert.deepEqual(await f.counts(),{writes:kind==='readback'&&command==='apply'?1:0,backups:1,saves:0});
+  }
+});
