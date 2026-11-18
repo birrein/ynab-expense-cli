@@ -10,7 +10,7 @@ import { correctPostingDates } from './actual-runtime/adapters/transfer-posting-
 import { correctTransferDate } from './actual-runtime/adapters/transfer-date-adapter.ts';
 import { correctIncomeDate } from './actual-runtime/adapters/historical-income-date-adapter.ts';
 import { convertHistoricalCreditTransfer } from './actual-runtime/adapters/historical-credit-transfer-adapter.ts';
-import { amendTransactionNotes } from './actual-transaction-notes.mjs';
+import { amendTransactionNotes } from './actual-runtime/application/transaction-notes-operations.ts';
 import { amendHistoricalTag } from './actual-historical-tags.mjs';
 import { pendingStatementCreditConflict, reservedStatementCreditConflict } from './actual-runtime/domain/statement-credit-policy.ts';
 import { uberCashReservedSourceConflict, hasPendingMixedComponent, mixedComponentSourceConflict, hasPendingMixedSplit, mixedSplitSourceConflict } from './actual-runtime/domain/retired-uber-source-guards.ts';

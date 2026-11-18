@@ -39,7 +39,7 @@ for (const failure of ['', 'init', 'download', 'query', 'shutdown']) {
     .replaceAll("'./actual-runtime/adapters/historical-income-date-adapter.ts'", JSON.stringify(new URL('./actual-runtime/adapters/historical-income-date-adapter.ts', import.meta.url).href))
     .replaceAll("'./actual-runtime/adapters/historical-credit-transfer-adapter.ts'", JSON.stringify(new URL('./actual-runtime/adapters/historical-credit-transfer-adapter.ts', import.meta.url).href))
      .replaceAll("'./actual-runtime/adapters/historical-amount-adapter.ts'", JSON.stringify(new URL('./actual-runtime/adapters/historical-amount-adapter.ts', import.meta.url).href))
-    .replace("'./actual-transaction-notes.mjs'", JSON.stringify(new URL('./actual-transaction-notes.mjs', import.meta.url).href))
+    .replace("'./actual-runtime/application/transaction-notes-operations.ts'", JSON.stringify(new URL('./actual-runtime/application/transaction-notes-operations.ts', import.meta.url).href))
     .replace("'./actual-note-tags.mjs'", JSON.stringify(new URL('./actual-note-tags.mjs', import.meta.url).href))
     .replace("'./actual-historical-tags.mjs'", JSON.stringify(new URL('./actual-historical-tags.mjs', import.meta.url).href))
     .replaceAll("'./actual-runtime/domain/statement-credit-policy.ts'", JSON.stringify(new URL('./actual-runtime/domain/statement-credit-policy.ts', import.meta.url).href))

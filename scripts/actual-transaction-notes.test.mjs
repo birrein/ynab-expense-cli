@@ -4,7 +4,7 @@ import { mkdtemp, writeFile, readFile, mkdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { classifyTransactionNotesAmendment, amendTransactionNotes } from './actual-transaction-notes.mjs';
+import { classifyTransactionNotesAmendment, amendTransactionNotes } from './actual-runtime/application/transaction-notes-operations.ts';
 
 const clone=structuredClone;
 function fixture(){
