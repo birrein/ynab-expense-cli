@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { classifyResolvedNotes, amendResolvedNotes } from './actual-resolved-notes.mjs';
+import { BUDGETS } from './actual-daily-policy.mjs';
+import { classifyResolvedNotes as classify, amendResolvedNotes as amend } from './actual-runtime/application/resolved-notes-operations.ts';
+const classifyResolvedNotes=(candidate,snapshot,ledger)=>classify(candidate,snapshot,ledger,BUDGETS);
+const amendResolvedNotes=(candidate,commit,ports)=>amend(candidate,commit,{...ports,BUDGETS});
 function fixture(split=false){
  let sources=['abc123','def456'];let p={transactionResolvedNotesAmendment:true,currency:'CLP',transactionId:'tx',account:'acct',payeeId:'payee',date:'2026-10-29',amount:-4440000,category:split?null:'food',sourceId:sources[0],sourceIds:sources,oldNotes:'Detalle pendiente.\nhttps://mail.google.com/mail/u/0/#all/abc123',oldText:'Detalle pendiente.',newText:'Detalle confirmado.',evidence:'Verified receipt',expectedChildren:split?[{id:'a',amount:-3402000,category:'food'},{id:'b',amount:-1038000,category:'personal'}]:[]};
  let t={id:'tx',account:p.account,payee:p.payeeId,date:p.date,amount:p.amount,category:p.category,imported_id:'gmail:abc123',notes:p.oldNotes,is_parent:split,is_child:false,transfer_id:null,subtransactions:structuredClone(p.expectedChildren)};
