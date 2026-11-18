@@ -1,7 +1,46 @@
 import assert from 'node:assert/strict';
-import { BUDGETS } from './actual-daily-policy.mjs';
+import { BUDGETS } from '../../actual-daily-policy.mjs';
 
-export function classifyHistoricalCategory(p,s,ledger){
+export interface HistoricalCategoryCandidate extends Record<string, unknown> {
+  transactionHistoricalCategoryAmendment: boolean;
+  currency: string;
+  transactionId: string;
+  account: string;
+  payeeId: string | null;
+  date: string;
+  amount: number;
+  oldCategory: string;
+  newCategory: string;
+  importedId: string | null;
+  oldNotes: string | null;
+  evidence: string;
+}
+export interface HistoricalCategoryTransaction extends Record<string, unknown> {
+  id: string;
+  amount: number;
+  category?: string | null;
+  subtransactions?: unknown[];
+}
+export interface HistoricalCategorySnapshot extends Record<string, unknown> {
+  transactions: HistoricalCategoryTransaction[];
+  accounts: {id: string; closed?: boolean; offbudget?: boolean}[];
+  categories: {id: string; hidden?: boolean; is_income?: boolean}[];
+  payees: {id: string; transfer_acct?: string | null}[];
+}
+export interface HistoricalCategoryAudit {
+  oldCategory: string; newCategory: string; evidence: string;
+  verifiedAt: string; backup: string | null; recovered: boolean;
+}
+export interface HistoricalCategoryLedger extends Record<string, unknown> {
+  records?: Record<string, {transactionId?: string}>;
+  historicalCategoryAmendments?: Record<string, HistoricalCategoryAudit[]>;
+}
+export interface HistoricalCategoryAction {
+  action: 'existing' | 'amend-category';
+  id: string; oldCategory: string; newCategory: string;
+}
+
+export function classifyHistoricalCategory(p: HistoricalCategoryCandidate,s: HistoricalCategorySnapshot,ledger: HistoricalCategoryLedger): HistoricalCategoryAction {
  const allowed=new Set(['transactionHistoricalCategoryAmendment','currency','transactionId','account','payeeId','date','amount','oldCategory','newCategory','importedId','oldNotes','evidence']);
  assert.equal(p.transactionHistoricalCategoryAmendment,true,'Historical category operation required');
  for(const k of Object.keys(p))assert(allowed.has(k),`Unexpected field ${k}`);
@@ -21,24 +60,4 @@ export function classifyHistoricalCategory(p,s,ledger){
  if(p.payeeId!==null)assert(s.payees.some(x=>x.id===p.payeeId&&!x.transfer_acct),'Payee unavailable');
  assert(!Object.values(ledger.records??{}).some(r=>r.transactionId===p.transactionId),'Transaction belongs to source ledger');
  return {action:t.category===p.newCategory?'existing':'amend-category',id:p.transactionId,oldCategory:p.oldCategory,newCategory:p.newCategory};
-}
-export async function amendHistoricalCategory(p,commit,d){
- assert(Object.hasOwn(BUDGETS,p.currency),'Only CLP/USD supported');
- let ledger=commit?await d.requireRun():await d.readState(),{api}=await d.connect(BUDGETS[p.currency].syncId),before,action,dir=null;
- try{before=await d.snapshot(api);action=classifyHistoricalCategory(p,before,ledger);if(!commit)return {...action,candidate:p};
-  if(action.action!=='existing'){
-   dir=await d.backup(api,p.currency,before);await d.json(dir+'/historical-category-amendment.json',{candidate:p});
-   await api.sync();const latest=await d.snapshot(api);assert.deepEqual(latest,before,'Budget changed before category amendment');
-   classifyHistoricalCategory(p,latest,await d.requireRun());await api.updateTransaction(p.transactionId,{category:p.newCategory});await api.sync();
-  }
- }finally{await api.shutdown();}
- ({api}=await d.connect(BUDGETS[p.currency].syncId));
- try{const after=await d.snapshot(api),lease=await d.requireRun();assert.equal(classifyHistoricalCategory(p,after,lease).action,'existing','Category readback mismatch');
-  const expected={...before,transactions:before.transactions.map(t=>t.id===p.transactionId?{...t,category:p.newCategory}:t)};assert.deepEqual(after,expected,'Unrelated budget changed');
-  if(dir)await d.json(dir+'/after.json',after);
-  lease.historicalCategoryAmendments??={};const h=lease.historicalCategoryAmendments[p.transactionId]??=[];
-  if(!h.some(x=>x.oldCategory===p.oldCategory&&x.newCategory===p.newCategory))h.push({oldCategory:p.oldCategory,newCategory:p.newCategory,evidence:p.evidence,verifiedAt:new Date().toISOString(),backup:dir,recovered:!dir});
-  lease.historicalCategoryAmendments[p.transactionId]=h;await d.save(lease);
-  return {...action,verified:true,backup:dir};
- }finally{await api.shutdown();}
 }

@@ -146,7 +146,7 @@ async function financial(c,commit,noteOperation){
  if(c.seriesRebalance===true)return (await import('./actual-rebalance-series.mjs')).rebalanceSeries(c,commit,{connect,snapshot,backup,requireRun,save,json,equal,budgets:BUDGETS,root});
  if(c.postInstallment===true)return (await import('./actual-post-installment.mjs')).postInstallment(c,commit,{connect,snapshot,backup,requireRun,readState:state,save,json,equal,budgets:BUDGETS,root});
  if(Object.hasOwn(c,'transactionResolvedNotesAmendment'))return (await import('./actual-resolved-notes.mjs')).amendResolvedNotes(c,commit,{connect,snapshot,backup,requireRun,readState:state,save,json});
- if(Object.hasOwn(c,'transactionHistoricalCategoryAmendment'))return (await import('./actual-historical-category.mjs')).amendHistoricalCategory(c,commit,{connect,snapshot,backup,requireRun,readState:state,save,json});
+ if(Object.hasOwn(c,'transactionHistoricalCategoryAmendment'))return (await import('./actual-runtime/application/historical-category-operations.ts')).amendHistoricalCategory(c,commit,{connect,snapshot,backup,requireRun,readState:state,save,json});
  if(Object.hasOwn(c,'transactionHistoricalTagAmendment'))return amendHistoricalTag(c,commit,{connect,snapshot,backup,requireRun,readState:state,save,json});
  if(Object.hasOwn(c,'transactionNotesAmendment')||Object.hasOwn(c,'transactionTagAmendment')||Object.hasOwn(c,'transactionTagsPrefixAmendment')||Object.hasOwn(c,'transactionNotesLineRepair'))return amendTransactionNotes(c,commit,{connect,snapshot,backup,requireRun,readState:state,save,json});
  if(c.scheduleNotesAmendment)return scheduleNotesAmendmentFinancial(c,commit);
