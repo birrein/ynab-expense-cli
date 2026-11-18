@@ -28,8 +28,10 @@ export interface SplitNotePorts {
   // Apply must reuse its held lock; plan needs an operation-local wrapper. Neither
   // candidate JSON nor a boolean can supply authority. No lock algorithm here.
   withLockedRun<T>(work: (run: LockedSplitNoteRun) => Promise<T>): Promise<T>;
-  // Private owned SDK client, no other writer or incoming background sync before
-  // its explicit sync/write/shutdown. Reconnect must create independent readback.
+  // Owned client using the ORIGINAL SDK's normal sync/shutdown lifecycle.
+  // Sync/service effects remain enabled. Compare and report observed drift;
+  // this local lock does not serialize the server or other Actual clients.
+  // Reconnect must perform independent whole-budget readback.
   connect(syncId: string): Promise<{ api: SplitNoteApi }>;
   // Entire shared financial graph PLUS every getBudgetMonth(getBudgetMonths()).
   snapshot(api: SplitNoteApi): Promise<AmendmentSnapshot>;
