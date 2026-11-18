@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import {classifySplitAccount,correctSplitAccount} from './actual-split-account.mjs';
+import {classifySplitAccount,correctSplitAccount} from './actual-runtime/application/historical-account-operations.ts';
 const parent={id:'tx',account:'a',date:'2025-08-28',amount:-15209800,is_parent:true,is_child:false,transfer_id:null,reconciled:false,schedule:null,payee:'p',subtransactions:[{id:'c1',parent_id:'tx',account:'a',date:'2025-08-28',amount:-14985000,is_child:true,category:'x',payee:'p'},{id:'c2',parent_id:'tx',account:'a',date:'2025-08-28',amount:-224800,is_child:true,category:'y',payee:'q'}]};
 const candidate={historicalSplitAccountCorrection:true,currency:'CLP',oldParent:parent,targetAccount:'b',receiptUrl:'https://mail.google.com/mail/u/0/#all/198f3c94f6bcaff0',targetStatementId:'1IFRkOgakp-qmc6Cdw315oscd2ZZ4c7Ci',oldStatementId:'1U19wLOygPFVja0-Y6abHXIs7wrKJMpgg',evidence:'Same amount and date on CMR and receipt, absent from covered BCH statement.'};
 const snap={accounts:[{id:'a'},{id:'b'}],transactions:[parent],balances:{a:-15209800,b:0},categories:[],payees:[],rules:[],schedules:[]};
