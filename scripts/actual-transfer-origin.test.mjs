@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { classifyTransferOrigin, correctTransferOrigin } from './actual-transfer-origin.mjs';
+import { classifyTransferOrigin, correctTransferOrigin } from './actual-runtime/application/historical-transfer-origin-operations.ts';
 
 const row=(id,account,amount,payee,transfer_id,cleared=false)=>({id,account,amount,payee,transfer_id,cleared,date:'2025-10-02',category:null,notes:null,imported_id:null,reconciled:false,is_parent:false,is_child:false,parent_id:null,subtransactions:[],schedule:null,starting_balance_flag:false,tombstone:false});
 const oldOrigin=row('o','credit',-1000,'pm','d'),oldDestination=row('d','mach',1000,'pc','o',true);
