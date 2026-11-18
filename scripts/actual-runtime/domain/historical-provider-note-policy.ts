@@ -1,12 +1,44 @@
 import assert from 'node:assert/strict';
-import {BUDGETS} from './actual-daily-policy.mjs';
+import {BUDGETS} from '../../actual-daily-policy.mjs';
 
-const canonical=v=>Array.isArray(v)?v.map(canonical):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,canonical(v[k])])):v;
-const equal=(a,b,msg)=>assert.deepEqual(canonical(a),canonical(b),msg);
-const protectedText=t=>/https?:\/\/|www\.|#|\b(?:source|refundOf)=|[\r\n]/i.test(t);
-const corrected=p=>({...structuredClone(p.oldTransaction),notes:p.oldTransaction.notes.replace(p.oldText,p.newText)});
+export interface HistoricalProviderNoteTransaction extends Record<string, unknown> {
+ id: string; account: string; notes: string; amount: number;
+ date: string; category: string; payee: string; cleared: boolean;
+ subtransactions?: unknown[];
+}
+export interface HistoricalProviderNoteCandidate extends Record<string, unknown> {
+ historicalProviderNote: boolean; currency: string;
+ oldTransaction: HistoricalProviderNoteTransaction;
+ oldText: string; newText: string; statementId: string;
+ providerReceiptId: string; evidence: string;
+}
+export interface HistoricalProviderNoteSnapshot extends Record<string, unknown> {
+ transactions: HistoricalProviderNoteTransaction[];
+ accounts: {id: string; closed?: boolean; offbudget?: boolean}[];
+ categories: {id: string}[];
+ payees: {id: string; transfer_acct?: string | null}[];
+}
+export interface HistoricalProviderNoteAudit {
+ candidate: HistoricalProviderNoteCandidate; backup: string; verifiedAt: string;
+}
+export interface HistoricalProviderNoteLedger extends Record<string, unknown> {
+ records?: Record<string, {transactionId?: string}>;
+ cashflows?: Record<string, {id?: string; counterpartId?: string}>;
+ historicalProviderNotes?: Record<string, HistoricalProviderNoteAudit>;
+}
+export interface HistoricalProviderNoteAction {
+ action: 'existing' | 'amend-note'; id: string; oldNotes: string; newNotes: string;
+}
 
-export function classifyHistoricalProviderNote(p,s,ledger){
+function canonical(v: unknown): unknown {
+ return Array.isArray(v)?v.map(canonical):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,canonical((v as Record<string, unknown>)[k])])):v;
+}
+export const equal=(a: unknown,b: unknown,msg: string)=>assert.deepEqual(canonical(a),canonical(b),msg);
+const protectedText=(t: string)=>/https?:\/\/|www\.|#|\b(?:source|refundOf)=|[\r\n]/i.test(t);
+// Deliberately use JS replacement strings, including $&, $$, $` and $'.
+export const corrected=(p: HistoricalProviderNoteCandidate): HistoricalProviderNoteTransaction=>({...structuredClone(p.oldTransaction),notes:p.oldTransaction.notes.replace(p.oldText,p.newText)});
+
+export function classifyHistoricalProviderNote(p: HistoricalProviderNoteCandidate,s: HistoricalProviderNoteSnapshot,ledger: HistoricalProviderNoteLedger): HistoricalProviderNoteAction {
  equal(Object.keys(p).sort(),['historicalProviderNote','currency','oldTransaction','oldText','newText','statementId','providerReceiptId','evidence'].sort(),'Unexpected candidate fields');
  assert.equal(p.historicalProviderNote,true,'Historical note operation required');
  assert(Object.hasOwn(BUDGETS,p.currency),'Unsupported currency');
@@ -31,25 +63,4 @@ export function classifyHistoricalProviderNote(p,s,ledger){
  if(audit){equal(audit.candidate,p,'Audit conflict');equal(matches[0],corrected(p),'Audited transaction differs');return {action:'existing',id:old.id,oldNotes:old.notes,newNotes:corrected(p).notes};}
  equal(matches[0],old,'Transaction identity mismatch or unaudited previous write');
  return {action:'amend-note',id:old.id,oldNotes:old.notes,newNotes:corrected(p).notes};
-}
-
-export async function amendHistoricalProviderNote(p,commit,d){
- assert(Object.hasOwn(BUDGETS,p.currency),'Unsupported currency');
- let ledger=commit?await d.requireRun():await d.readState(),{api}=await d.connect(BUDGETS[p.currency].syncId),before,action,dir;
- try{
-  before=await d.snapshot(api);action=classifyHistoricalProviderNote(p,before,ledger);
-  if(!commit)return {...action,candidate:p};
-  if(action.action==='existing')return {...action,verified:true,backup:ledger.historicalProviderNotes[p.oldTransaction.id].backup};
-  dir=await d.backup(api,p.currency,before);await d.json(dir+'/historical-provider-note.json',{candidate:p});
-  await api.sync();const latest=await d.snapshot(api);equal(latest,before,'Budget changed before note correction');classifyHistoricalProviderNote(p,latest,await d.requireRun());
-  await api.updateTransaction(p.oldTransaction.id,{notes:corrected(p).notes});await api.sync();
- }finally{await api.shutdown();}
- ({api}=await d.connect(BUDGETS[p.currency].syncId));
- try{
-  const after=await d.snapshot(api),expected=structuredClone(before);expected.transactions=expected.transactions.map(t=>t.id===p.oldTransaction.id?corrected(p):t);
-  const {transactions:at,...ar}=after,{transactions:bt,...br}=expected;equal(ar,br,'Unrelated state or balances changed');assert.equal(at.length,bt.length,'Transaction count changed');
-  const byId=new Map(at.map(t=>[t.id,t]));assert.equal(byId.size,at.length,'Duplicate transaction ID');for(const t of bt)equal(byId.get(t.id),t,'Transaction differs');
-  await d.json(dir+'/after.json',after);ledger=await d.requireRun();ledger.historicalProviderNotes??={};assert(!ledger.historicalProviderNotes[p.oldTransaction.id],'Audit appeared concurrently');ledger.historicalProviderNotes[p.oldTransaction.id]={candidate:p,backup:dir,verifiedAt:new Date().toISOString()};await d.save(ledger);
-  return {...action,verified:true,backup:dir};
- }finally{await api.shutdown();}
 }
