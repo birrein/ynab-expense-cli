@@ -318,32 +318,3 @@ export function locateCreatedTransaction(c,transactions){
  assert.equal(found.length,1,'Expected exactly one transaction for source');
  return found[0].id;
 }
-export function classifyCreditLineAccount(c,s,ledger){
- const allowed=new Set(['verifiedCreditLineAccount','currency','name','statementFileId','openingDate','evidence']);
- if(c.verifiedCreditLineAccount!==true)throw Error('Expected verified credit line');
- for(const k of Object.keys(c))if(!allowed.has(k))throw Error('Unexpected credit line field');
- if(!['CLP','USD'].includes(c.currency)||typeof c.name!=='string'||!c.name.trim()||typeof c.statementFileId!=='string'||!/^[A-Za-z0-9_-]{8,}$/.test(c.statementFileId)||typeof c.evidence!=='string'||!c.evidence.trim()||typeof c.openingDate!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(c.openingDate)||Number.isNaN(Date.parse(c.openingDate))||new Date(c.openingDate+'T12:00:00Z').toISOString().slice(0,10)!==c.openingDate)throw Error('Invalid credit line evidence');
- const matches=s.accounts.filter(a=>a.name.toLocaleLowerCase()===c.name.toLocaleLowerCase());
- const audit=ledger.creditLineAccounts?.[c.statementFileId];
- if(audit){if(JSON.stringify(audit.candidate)!==JSON.stringify(c)||matches.length!==1||matches[0].id!==audit.id||matches[0].closed||matches[0].offbudget||s.payees.filter(p=>p.transfer_acct===audit.id).length!==1)throw Error('Credit line audit conflict');return {action:'existing',id:audit.id};}
- if(matches.length)throw Error('Credit line account name already exists without audit');
- return {action:'create'};
-}
-export async function createVerifiedCreditLine(c,commit,d){
- assert(Object.hasOwn(BUDGETS,c.currency),'Unsupported budget');
- let ledger=commit?await d.requireRun():await d.readState(),{api}=await d.connect(BUDGETS[c.currency]?.syncId),before,action,id,dir;
- try{
-  before=await d.snapshot(api);action=classifyCreditLineAccount(c,before,ledger);if(!commit)return {...action,candidate:c};
-  if(action.action==='existing')return {...action,verified:true,backup:ledger.creditLineAccounts[c.statementFileId].backup};
-  dir=await d.backup(api,c.currency,before);await d.json(dir+'/credit-line-account.json',{candidate:c});await api.sync();assert.deepEqual(await d.snapshot(api),before,'Budget changed before account creation');classifyCreditLineAccount(c,before,await d.requireRun());
-  id=await api.createAccount({name:c.name,offbudget:false,closed:false},0);assert(typeof id==='string'&&id,'Missing account ID');await api.sync();
- }finally{await api.shutdown();}
- ({api}=await d.connect(BUDGETS[c.currency].syncId));
- try{
-  const after=await d.snapshot(api),created=after.accounts.filter(a=>a.id===id);assert.equal(created.length,1);assert.equal(created[0].name,c.name);assert(!created[0].closed&&!created[0].offbudget);assert.equal(after.balances[id],0);assert(!after.transactions.some(t=>t.account===id),'New account has transactions');
-  assert.equal(after.accounts.length,before.accounts.length+1);assert.equal(after.payees.length,before.payees.length+1);const added=after.payees.filter(p=>!before.payees.some(q=>q.id===p.id));assert.equal(added.length,1);assert.equal(added[0].transfer_acct,id);assert.equal(added[0].name,c.name);
-  for(const key of ['accounts','payees','transactions']){const byId=new Map(after[key].map(x=>[x.id,x]));assert.equal(byId.size,after[key].length);for(const x of before[key])assert.deepEqual(byId.get(x.id),x,'Existing '+key+' changed');}
-  assert.equal(after.transactions.length,before.transactions.length);for(const key of ['categories','rules','schedules'])assert.deepEqual(after[key],before[key],'Unrelated '+key+' changed');for(const [a,b] of Object.entries(before.balances))assert.equal(after.balances[a],b,'Existing balance changed');assert.equal(Object.keys(after.balances).length,Object.keys(before.balances).length+1);
-  await d.json(dir+'/after.json',after);ledger=await d.requireRun();ledger.creditLineAccounts??={};ledger.creditLineAccounts[c.statementFileId]={candidate:c,id,backup:dir,verifiedAt:new Date().toISOString()};await d.save(ledger);return {action:'create',id,verified:true,backup:dir};
- }finally{await api.shutdown();}
-}
