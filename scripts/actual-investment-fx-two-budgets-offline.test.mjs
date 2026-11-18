@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as api from './actual-runtime/node_modules/@actual-app/api/dist/index.js';
-import { recordInvestmentFx } from './actual-investment-fx.mjs';
+import { recordInvestmentFx } from './actual-runtime/application/investment-fx-operations.ts';
 
 test('full independent readback across two distinct isolated official-API budgets', async () => {
   const root = await mkdtemp(join(tmpdir(), 'actual-fx-two-budgets-'));

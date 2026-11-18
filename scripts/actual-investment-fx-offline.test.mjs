@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as api from './actual-runtime/node_modules/@actual-app/api/dist/index.js';
-import { recordInvestmentFx } from './actual-investment-fx.mjs';
+import { recordInvestmentFx } from './actual-runtime/application/investment-fx-operations.ts';
 
 test('official Actual API preserves explicit investment legs and balances in an isolated budget', async () => {
   const tmp = await mkdtemp(join(tmpdir(), 'actual-investment-fx-')); let ledger = {};
