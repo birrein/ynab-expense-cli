@@ -102,7 +102,7 @@ async function financial(c,commit,noteOperation){
  if(Object.hasOwn(c,'historicalInstallmentSeriesDateCorrection'))return (await import('./actual-runtime/adapters/installment-series-date-adapter.ts')).amendSeriesDates(c,commit,{connect,snapshot,backup,requireRun,readState:state,save,json});
  if(Object.hasOwn(c,'cardRefinancing'))return (await import('./actual-runtime/adapters/card-refinancing-adapter.ts')).createRefinancing(c,commit,{connect,snapshot,backup,requireRun,readState:state,save,json,today,budgets:BUDGETS});
  if(Object.hasOwn(c,'installmentTotalRetirement'))return (await import('./actual-installment-total-dedup.mjs')).retireInstallmentTotal(c,commit,{connect,snapshot,backup,requireRun,readState:state,save,json});
- if(Object.hasOwn(c,'accountRename'))return (await import('./actual-account-rename.mjs')).renameAccount(c,commit,{connect,snapshot,backup,requireRun,readState:state,save,json,equal,budgets:BUDGETS});
+ if(Object.hasOwn(c,'accountRename'))return (await import('./actual-runtime/application/account-rename-operations.ts')).renameAccount(c,commit,{connect,snapshot,backup,requireRun,readState:state,save,json,equal,budgets:BUDGETS});
  if(Object.hasOwn(c,'cashflowCategoryResolution')){
   const [{resolveCashflowCategory},{createCashflowCategoryAdapter}]=await Promise.all([
    import('./actual-runtime/application/resolve-cashflow-category.ts'),
