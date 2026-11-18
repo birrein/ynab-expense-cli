@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {classifySplitRefund,reconstructSplitRefund} from './actual-split-refund.mjs';
+import {classifySplitRefund,reconstructSplitRefund} from './actual-runtime/application/split-refund-operations.ts';
 
 function fixture(){
  const parent={id:'p',account:'a',date:'2026-03-07',amount:-900,is_parent:true,is_child:false,category:null,transfer_id:null,schedule:null,reconciled:false,imported_id:'gmail:source',payee:'merchant',notes:'Net purchase',subtransactions:[{id:'food',parent_id:'p',account:'a',date:'2026-03-07',amount:-600,is_child:true,category:'food',transfer_id:null,schedule:null,reconciled:false},{id:'alcohol',parent_id:'p',account:'a',date:'2026-03-07',amount:-300,is_child:true,category:'alcohol',transfer_id:null,schedule:null,reconciled:false}]};
