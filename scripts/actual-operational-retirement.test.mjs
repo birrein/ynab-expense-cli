@@ -8,7 +8,15 @@ import { spawnSync } from 'node:child_process';
 
 const entryURL = new URL('./actual-runtime/actual-daily.ts', import.meta.url);
 const operationsURL = new URL('./actual-daily-operations.mjs', import.meta.url);
-const retiredOperations = ['splitIncidentRecovery', 'providerRideDedup', 'uberSplitDuplicate', 'uberCashReconstruction', 'mixedUberCashSplit', 'mixedUberCashComponent', 'mixedUberCashNoteAmendment'];
+const retiredOperations = ['splitIncidentRecovery', 'providerRideDedup', 'uberSplitDuplicate', 'uberCashReconstruction', 'mixedUberCashSplit', 'mixedUberCashComponent', 'mixedUberCashNoteAmendment', 'unbilledBundledSubscriptionRetirement'];
+const unbilledCandidate = {
+  unbilledBundledSubscriptionRetirement: true, currency: 'CLP',
+  old: { id: 'historical-standalone', account: 'synthetic-account', payee: 'synthetic-merchant', category: 'subscription', date: '2025-12-10', amount: -400, cleared: true, notes: 'Standalone service' },
+  bundle: { id: 'historical-bundle', account: 'synthetic-account', payee: 'synthetic-merchant', category: 'subscription', date: '2025-12-11', amount: -900, cleared: true, notes: 'Bundle including the standalone service' },
+  standaloneText: 'Standalone service', bundleText: 'Bundle', includedText: 'standalone service',
+  receiptId: 'ddbbaa0011223344', providerOrderId: 'synthetic-order-1', statementIds: ['synthetic-statement-one', 'synthetic-statement-two'],
+  evidence: 'Synthetic provider purchase history and consecutive bank statements show the standalone service was included in the bundle and was not charged on its own.',
+};
 
 // Only entry/composition copies run in the child. Relative imports retain their
 // original source identities; the SDK and credential/process/network boundary
@@ -53,6 +61,12 @@ async function fixture(t, candidate, pendingLedger = null) {
       'synthetic-child': { parent: parent.id, preIncidentBackup: backup, recoveryBackup: backup, verifiedAt: '2026-01-01T00:00:00.000Z' },
     },
   };
+  if (Object.hasOwn(candidate, 'unbilledBundledSubscriptionRetirement')) {
+    state.unbilledBundledSubscriptions = {
+      [unbilledCandidate.old.id]: { status: 'complete', candidate: unbilledCandidate, old: unbilledCandidate.old, backup, verifiedAt: '2026-01-01T00:00:00.000Z' },
+      'historical-pending': { status: 'pending', backup, old: { ...unbilledCandidate.old, id: 'historical-pending' } },
+    };
+  }
   const mixedCard = {
     id: 'historical-mixed-card', account: 'historical-card', date: '2025-12-10',
     amount: -500, payee: 'historical-uber', category: 'transport',
@@ -210,6 +224,9 @@ async function fixture(t, candidate, pendingLedger = null) {
       plan: { action: 'retire', planHash: 'b'.repeat(64) },
     }),
   };
+  if (state.unbilledBundledSubscriptions) {
+    seeds['backups/1234567890-CLP/unbilled-subscription.json'] = JSON.stringify({ candidate: unbilledCandidate, old: unbilledCandidate.old });
+  }
   await Promise.all([
     writeFile(copyEntry, await readFile(entryURL)),
     writeFile(copyOperations, await readFile(operationsURL)),
@@ -260,7 +277,8 @@ for (const operation of retiredOperations) {
   test(`retired ${operation} reaches the existing unknown-candidate rejection without side effects`, async t => {
     for (const command of ['plan', 'apply']) {
       await t.test(command, async t => {
-        const f = await fixture(t, { [operation]: true, currency: 'CLP' });
+        const candidate = operation === 'unbilledBundledSubscriptionRetirement' ? unbilledCandidate : { [operation]: true, currency: 'CLP' };
+        const f = await fixture(t, candidate);
         await f.check(command, 'Invalid date\n');
       });
     }
@@ -364,3 +382,17 @@ import { appendFileSync } from 'node:fs';
 appendFileSync(process.env.RETIREMENT_EVENTS, 'api-import\\n');
 throw new Error('Offline retirement fixture forbids API access');
 `;
+
+test('H31 routing survives adjacent H32 retirement', async t => {
+  for (const command of ['plan', 'apply']) {
+    await t.test(command, async t => {
+      const f = await fixture(t, {
+        historicalDuplicateExpenseRetirement: true,
+        currency: 'NOT_A_BUDGET',
+      });
+      await f.check(command,
+        'The expression evaluated to a falsy value:\n\n' +
+        '  assert(Object.hasOwn(BUDGETS,p.currency))\n\n');
+    });
+  }
+});

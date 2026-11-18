@@ -132,7 +132,6 @@ async function financial(c,commit,noteOperation){
  if(Object.hasOwn(c,'aggregateTransferRetirement'))return (await import('./actual-aggregate-transfer.mjs')).retireAggregateTransfer(c,commit,{connect,snapshot,backup,requireRun,readState:state,save,json});
  if(Object.hasOwn(c,'aggregateDuplicateRetirement'))return (await import('./actual-aggregate-dedup.mjs')).retireAggregateDedup(c,commit,{connect,snapshot,backup,requireRun,readState:state,save,json});
  if(Object.hasOwn(c,'historicalDuplicateExpenseRetirement'))return (await import('./actual-duplicate-expense.mjs')).retireDuplicateExpense(c,commit,{connect,snapshot,backup,requireRun,readState:state,save,json});
- if(Object.hasOwn(c,'unbilledBundledSubscriptionRetirement'))return (await import('./actual-unbilled-subscription.mjs')).retireUnbilledSubscription(c,commit,{connect,snapshot,backup,requireRun,readState:state,save,json});
  if(Object.hasOwn(c,'historicalCreditTransferConversion'))return convertHistoricalCreditTransfer(c,commit,{connect,snapshot,backup,requireRun,readState:state,save,json});
  if(Object.hasOwn(c,'paymentTransferConversion'))return (await import('./actual-runtime/adapters/payment-transfer-adapter.ts')).convertPaymentTransfer(c,commit,{connect,snapshot,backup,requireRun,readState:state,save,json});
  if(Object.hasOwn(c,'verifiedCreditLineAccount'))return (await import('./actual-daily-policy.mjs')).createVerifiedCreditLine(c,commit,{connect,snapshot,backup,requireRun,readState:state,save,json});
