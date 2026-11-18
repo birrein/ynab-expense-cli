@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { classifySettlementReceivable, settlementReceivable } from './actual-settlement-receivable.mjs';
+import { classifySettlementReceivable, settlementReceivable } from './actual-runtime/application/settlement-receivable-operations.ts';
 
 const candidate = {
   settlementReceivableOpening: true, currency: 'CLP', name: 'Liquidación por cobrar Example',
