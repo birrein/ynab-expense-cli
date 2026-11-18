@@ -1,8 +1,36 @@
 import assert from 'node:assert/strict';
-import { BUDGETS } from './actual-daily-policy.mjs';
-import { noteTagTokens } from './actual-note-tags.mjs';
+import { BUDGETS } from '../../actual-daily-policy.mjs';
+import { noteTagTokens } from '../../actual-note-tags.mjs';
 
-export function classifyHistoricalTag(p,s,ledger){
+export interface HistoricalTagCandidate extends Record<string, unknown> {
+ transactionHistoricalTagAmendment: boolean;
+ currency: string; transactionId: string; account: string; payeeId: string;
+ date: string; amount: number; category: string; importedId: string | null;
+ oldNotes: string; tag: string; evidence: string;
+}
+export interface HistoricalTagTransaction extends Record<string, unknown> {
+ id: string; notes?: string | null; subtransactions?: unknown[];
+}
+export interface HistoricalTagSnapshot extends Record<string, unknown> {
+ transactions: HistoricalTagTransaction[];
+ accounts: {id: string; closed?: boolean; offbudget?: boolean}[];
+ categories: {id: string; hidden?: boolean}[];
+ payees: {id: string; transfer_acct?: string | null}[];
+}
+export interface HistoricalTagAudit {
+ oldNotes: string; newNotes: string; tag: string; evidence: string;
+ verifiedAt: string; backup: string | null; recovered: boolean;
+}
+export interface HistoricalTagLedger extends Record<string, unknown> {
+ records?: Record<string, {transactionId?: string}>;
+ historicalTagAmendments?: Record<string, HistoricalTagAudit[]>;
+}
+export interface HistoricalTagAction {
+ action: 'existing' | 'add-historical-tag'; id: string;
+ oldNotes: string; newNotes: string; tag: string;
+}
+
+export function classifyHistoricalTag(p: HistoricalTagCandidate,s: HistoricalTagSnapshot,ledger: HistoricalTagLedger): HistoricalTagAction {
  const allowed=new Set(['transactionHistoricalTagAmendment','currency','transactionId','account','payeeId','date','amount','category','importedId','oldNotes','tag','evidence']);
  assert.equal(p.transactionHistoricalTagAmendment,true,'Historical tag operation required');
  for(const k of Object.keys(p))assert(allowed.has(k),`Unexpected field ${k}`);
@@ -24,22 +52,4 @@ export function classifyHistoricalTag(p,s,ledger){
  assert(!Object.values(ledger.records??{}).some(r=>r.transactionId===p.transactionId),'Transaction belongs to source ledger');
  assert(t.notes===p.oldNotes||t.notes===newNotes,'Notes changed since preview');
  return {action:t.notes===newNotes?'existing':'add-historical-tag',id:p.transactionId,oldNotes:p.oldNotes,newNotes,tag:p.tag};
-}
-export async function amendHistoricalTag(p,commit,d){
- assert(Object.hasOwn(BUDGETS,p.currency),'Only CLP/USD supported');
- let ledger=commit?await d.requireRun():await d.readState(),{api}=await d.connect(BUDGETS[p.currency]?.syncId),before,action,dir=null;
- try{before=await d.snapshot(api);action=classifyHistoricalTag(p,before,ledger);if(!commit)return {...action,candidate:p};
-  if(action.action!=='existing'){
-   dir=await d.backup(api,p.currency,before);await d.json(dir+'/historical-tag-amendment.json',{candidate:p,newNotes:action.newNotes});
-   await api.sync();assert.deepEqual(await d.snapshot(api),before,'Budget changed before historical amendment');
-   classifyHistoricalTag(p,before,await d.requireRun());await api.updateTransaction(p.transactionId,{notes:action.newNotes});await api.sync();
-  }
- }finally{await api.shutdown();}
- ({api}=await d.connect(BUDGETS[p.currency].syncId));
- try{let after=await d.snapshot(api),lease=await d.requireRun();assert.equal(classifyHistoricalTag(p,after,lease).action,'existing','Readback mismatch');
-  let expected={...before,transactions:before.transactions.map(t=>t.id===p.transactionId?{...t,notes:action.newNotes}:t)};assert.deepEqual(after,expected,'Unrelated budget changed');
-  if(dir)await d.json(dir+'/after.json',after);
-  if(p.oldNotes!==action.newNotes){lease.historicalTagAmendments??={};let h=lease.historicalTagAmendments[p.transactionId]??=[];if(!h.some(x=>x.oldNotes===p.oldNotes&&x.newNotes===action.newNotes))h.push({oldNotes:p.oldNotes,newNotes:action.newNotes,tag:p.tag,evidence:p.evidence,verifiedAt:new Date().toISOString(),backup:dir,recovered:!dir});lease.historicalTagAmendments[p.transactionId]=h;await d.save(lease);}
-  return {...action,verified:true,backup:dir};
- }finally{await api.shutdown();}
 }

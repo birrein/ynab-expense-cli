@@ -11,7 +11,7 @@ import { correctTransferDate } from './actual-runtime/adapters/transfer-date-ada
 import { correctIncomeDate } from './actual-runtime/adapters/historical-income-date-adapter.ts';
 import { convertHistoricalCreditTransfer } from './actual-runtime/adapters/historical-credit-transfer-adapter.ts';
 import { amendTransactionNotes } from './actual-runtime/application/transaction-notes-operations.ts';
-import { amendHistoricalTag } from './actual-historical-tags.mjs';
+import { amendHistoricalTag } from './actual-runtime/application/historical-tag-operations.ts';
 import { pendingStatementCreditConflict, reservedStatementCreditConflict } from './actual-runtime/domain/statement-credit-policy.ts';
 import { uberCashReservedSourceConflict, hasPendingMixedComponent, mixedComponentSourceConflict, hasPendingMixedSplit, mixedSplitSourceConflict } from './actual-runtime/domain/retired-uber-source-guards.ts';
 import { BUDGETS, candidateImportedId, candidateSourceNotes, candidateTransactionNotes, validateRefund, validateCandidate, classifyCandidate, verifyTransaction, validateResolution, nextWindows, locateCreatedTransaction, applySimplePayeeCategoryRule, validateInstallmentPlan, classifyInstallmentPlan, validateRemainingInstallmentPlan, classifyRemainingInstallmentPlan, validateRemainingInstallmentsPlan, classifyRemainingInstallmentsPlan, installmentScheduleName, validateScheduleAmendment, classifyScheduleAmendment, validateScheduleNotesAmendment, classifyScheduleNotesAmendment } from './actual-daily-policy.mjs';
