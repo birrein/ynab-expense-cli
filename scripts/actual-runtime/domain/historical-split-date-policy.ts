@@ -1,10 +1,37 @@
 import assert from 'node:assert/strict';
-import {BUDGETS} from './actual-daily-policy.mjs';
-const canon=v=>Array.isArray(v)?v.map(canon):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,canon(v[k])])):v;
-const eq=(a,b,m)=>assert.deepEqual(canon(a),canon(b),m);
-const validDate=x=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&Number.isFinite(Date.parse(x+'T12:00:00Z'))&&new Date(x+'T12:00:00Z').toISOString().slice(0,10)===x;
-const corrected=p=>({...structuredClone(p.oldParent),date:p.newDate,subtransactions:p.oldParent.subtransactions.map(c=>({...structuredClone(c),date:p.newDate}))});
-export function classifySplitDate(p,s,ledger){
+import {BUDGETS} from '../../actual-daily-policy.mjs';
+
+export interface SplitDateChild extends Record<string, unknown> {
+ id: string; account: string; date: string; amount: number;
+ is_child?: boolean; is_parent?: boolean; parent_id?: string | null;
+ category?: string | null; reconciled?: boolean; cleared?: boolean;
+}
+export interface SplitDateParent extends SplitDateChild {subtransactions: SplitDateChild[]}
+export interface SplitDateCandidate extends Record<string, unknown> {
+ historicalSplitDateCorrection: boolean; currency: string; oldParent: SplitDateParent;
+ newDate: string; preserveCleared: boolean; purchaseMessageId: string; statementFileId: string; evidence: string;
+}
+export interface SplitDateSnapshot extends Record<string, unknown> {
+ accounts: {id: string; closed?: boolean; offbudget?: boolean}[];
+ transactions: SplitDateParent[];
+}
+export interface SplitDateAudit {
+ status: 'pending' | 'complete'; candidate: SplitDateCandidate; backup?: string; verifiedAt?: string;
+}
+export interface SplitDateLedger extends Record<string, unknown> {
+ records?: Record<string, {transactionId?: string}>;
+ cashflows?: Record<string, {id?: string; counterpartId?: string; transactionId?: string}>;
+ historicalSplitDateCorrections?: Record<string, SplitDateAudit>;
+}
+export interface SplitDateAction {action: 'existing' | 'amend-date'; id: string; oldDate: string; newDate: string}
+
+// Canonicalize keys only: transaction and child array order remains significant.
+export const canon=(v: unknown): unknown=>Array.isArray(v)?v.map(canon):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,canon((v as Record<string, unknown>)[k])])):v;
+export const eq=(a: unknown,b: unknown,m?: string): void=>assert.deepEqual(canon(a),canon(b),m);
+const validDate=(x: string)=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&Number.isFinite(Date.parse(x+'T12:00:00Z'))&&new Date(x+'T12:00:00Z').toISOString().slice(0,10)===x;
+export const corrected=(p: SplitDateCandidate): SplitDateParent=>({...structuredClone(p.oldParent),date:p.newDate,subtransactions:p.oldParent.subtransactions.map(c=>({...structuredClone(c),date:p.newDate}))});
+
+export function classifySplitDate(p: SplitDateCandidate,s: SplitDateSnapshot,ledger: SplitDateLedger): SplitDateAction {
  assert(p&&p.historicalSplitDateCorrection===true,'Expected split date correction');
  eq(Object.keys(p).sort(),['currency','evidence','historicalSplitDateCorrection','newDate','oldParent','preserveCleared','purchaseMessageId','statementFileId'].sort(),'Unexpected candidate fields');
  assert(Object.hasOwn(BUDGETS,p.currency),'Unsupported currency');
@@ -17,7 +44,7 @@ export function classifySplitDate(p,s,ledger){
  assert(old.is_parent===true&&old.is_child===false&&!old.parent_id&&!old.transfer_id&&!old.schedule&&!old.imported_id&&old.reconciled===false&&typeof p.preserveCleared==='boolean'&&old.cleared===p.preserveCleared,'Split status must be explicitly preserved and unreconciled');
  assert(Number.isSafeInteger(old.amount)&&old.amount<0&&Array.isArray(old.subtransactions)&&old.subtransactions.length>=2,'Invalid split amount or children');
  assert.equal(old.subtransactions.reduce((n,c)=>n+c.amount,0),old.amount,'Split total mismatch');
- const ids=new Set([old.id]);
+ const ids=new Set<string | undefined>([old.id]);
  for(const c of old.subtransactions){assert(c&&c.id&&!ids.has(c.id)&&c.is_child===true&&!c.is_parent&&c.parent_id===old.id&&c.account===old.account&&c.date===old.date&&Number.isSafeInteger(c.amount)&&c.amount<0&&c.category&&!c.transfer_id&&!c.schedule&&c.reconciled===false&&c.cleared===p.preserveCleared,'Invalid split child');ids.add(c.id)}
  assert(s.accounts.some(a=>a.id===old.account&&!a.closed&&!a.offbudget),'Account unavailable');
  for(const r of Object.values(ledger.records??{}))assert(!ids.has(r.transactionId),'Split belongs to ledger');
@@ -29,23 +56,4 @@ export function classifySplitDate(p,s,ledger){
  assert(!audit,'Existing audit conflicts');eq(target,old,'Split identity changed');
  assert(!s.transactions.some(t=>t.id!==old.id&&t.account===old.account&&t.date===p.newDate&&t.amount===old.amount),'Possible duplicate at destination date');
  return {action:'amend-date',id:old.id,oldDate:old.date,newDate:p.newDate};
-}
-export async function correctSplitDate(p,commit,d){
- assert(Object.hasOwn(BUDGETS,p.currency),'Unsupported currency');let ledger=commit?await d.requireRun():await d.readState();let {api}=await d.connect(BUDGETS[p.currency].syncId),before,action,dir;
- try{
-  before=await d.snapshot(api);action=classifySplitDate(p,before,ledger);if(!commit)return {...action,candidate:p};
-  if(action.action==='existing')return {...action,verified:true,backup:ledger.historicalSplitDateCorrections[p.oldParent.id].backup};
-  dir=await d.backup(api,p.currency,before);await d.json(dir+'/split-date-correction.json',{candidate:p});await api.sync();eq(await d.snapshot(api),before,'Budget changed before correction');
-  ledger=await d.requireRun();classifySplitDate(p,before,ledger);ledger.historicalSplitDateCorrections??={};ledger.historicalSplitDateCorrections[p.oldParent.id]={status:'pending',candidate:p,backup:dir};await d.save(ledger);
-  await api.updateTransaction(p.oldParent.id,{date:p.newDate});let ready=false;
-  for(let i=0;i<30;i++){const target=(await d.snapshot(api)).transactions.find(t=>t.id===p.oldParent.id);if(target?.date===p.newDate){eq(target,corrected(p),'Split changed unexpectedly');ready=true;break}await new Promise(resolve=>setTimeout(resolve,200))}
-  assert(ready,'Split date update incomplete; inspect source and backup');await api.sync();
- }finally{await api.shutdown()}
- ({api}=await d.connect(BUDGETS[p.currency].syncId));try{
-  const after=await d.snapshot(api),byId=new Map(after.transactions.map(t=>[t.id,t]));assert.equal(after.transactions.length,before.transactions.length,'Transaction count changed');assert.equal(byId.size,after.transactions.length,'Duplicate transaction IDs');
-  for(const t of before.transactions)eq(byId.get(t.id),t.id===p.oldParent.id?corrected(p):t,'Transaction changed unexpectedly');
-  for(const k of Object.keys(before).filter(k=>k!=='transactions'))eq(after[k],before[k],`Unrelated ${k} changed`);
-  await d.json(dir+'/after.json',after);ledger=await d.requireRun();const audit=ledger.historicalSplitDateCorrections?.[p.oldParent.id];assert.equal(audit?.status,'pending');eq(audit.candidate,p,'Pending audit differs');audit.status='complete';audit.verifiedAt=new Date().toISOString();await d.save(ledger);
-  assert.equal(classifySplitDate(p,after,ledger).action,'existing');return {...action,verified:true,backup:dir};
- }finally{await api.shutdown()}
 }
