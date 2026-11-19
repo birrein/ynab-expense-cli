@@ -1,4 +1,4 @@
-import test from 'node:test';import assert from 'node:assert/strict';import {classifyAggregateDedup,retireAggregateDedup} from './actual-aggregate-dedup.mjs';
+import test from 'node:test';import assert from 'node:assert/strict';import {classifyAggregateDedup} from './actual-runtime/domain/aggregate-dedup-policy.ts';import {retireAggregateDedup} from './actual-runtime/application/aggregate-dedup-operations.ts';
 const comp=(id,amount)=>({id,account:'a',date:'2021-05-11',amount,payee:'mily',category:'cat',notes:id,imported_id:id,transfer_id:null});
 const p={aggregateDuplicateRetirement:true,currency:'CLP',aggregateId:'agg',sourceId:'bank:abc',account:'a',date:'2021-05-11',amount:-23400,payee:'mily',components:[comp('one',-18000),comp('two',-5400)],statementFileId:'statement123',evidence:'One transfer represented by the two component rows.'};
 const s={accounts:[{id:'a'}],categories:[],payees:[],rules:[],schedules:[],balances:{a:-46800},transactions:[{id:'agg',account:'a',date:p.date,amount:p.amount,payee:'mily',imported_id:p.sourceId},...p.components]};
