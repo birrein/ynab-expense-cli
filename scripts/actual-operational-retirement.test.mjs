@@ -8,6 +8,10 @@ import { spawnSync } from 'node:child_process';
 
 const entryURL = new URL('./actual-runtime/actual-daily.ts', import.meta.url);
 const operationsURL = new URL('./actual-daily-operations.mjs', import.meta.url);
+
+test('H29 legacy module is absent after native migration', async () => {
+  await assert.rejects(stat(new URL('./actual-split-dedup.mjs', import.meta.url)), { code: 'ENOENT' });
+});
 const retiredOperations = ['splitIncidentRecovery', 'providerRideDedup', 'uberSplitDuplicate', 'uberCashReconstruction', 'mixedUberCashSplit', 'mixedUberCashComponent', 'mixedUberCashNoteAmendment', 'unbilledBundledSubscriptionRetirement'];
 const unbilledCandidate = {
   unbilledBundledSubscriptionRetirement: true, currency: 'CLP',
