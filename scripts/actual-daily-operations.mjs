@@ -121,7 +121,7 @@ async function financial(c,commit,noteOperation){
  if(Object.hasOwn(c,'historicalSplitAmountCorrection'))return (await import('./actual-runtime/application/historical-split-amount-operations.ts')).correctSplitAmount(c,commit,{connect,snapshot,backup,requireRun,readState:state,save,json});
  if(Object.hasOwn(c,'historicalSplitAccountCorrection'))return (await import('./actual-runtime/application/historical-account-operations.ts')).correctSplitAccount(c,commit,{connect,snapshot,backup,requireRun,readState:state,save,json});
  if(Object.hasOwn(c,'historicalSimpleAccountCorrection'))return (await import('./actual-runtime/application/historical-account-operations.ts')).correctSimpleAccount(c,commit,{connect,snapshot,backup,requireRun,readState:state,save,json});
- if(Object.hasOwn(c,'historicalSplitDedup'))return (await import('./actual-split-dedup.mjs')).retireSplitDedup(c,commit,{connect,snapshot,backup,requireRun,readState:state,save,json});
+ if(Object.hasOwn(c,'historicalSplitDedup'))return (await import('./actual-runtime/application/split-dedup-operations.ts')).retireSplitDedup(c,commit,{connect,snapshot,backup,requireRun,readState:state,save,json});
  if(Object.hasOwn(c,'confirmedTwinSplitDedup'))return (await import('./actual-twin-split-dedup.mjs')).retireTwinSplitDedup(c,commit,{connect,snapshot,backup,requireRun,readState:state,save,json});
  if(Object.hasOwn(c,'historicalAggregateTransferReplacement'))return (await import('./actual-runtime/application/aggregate-replacement-operations.ts')).replaceAggregateTransfer(c,commit,{connect,snapshot,backup,requireRun,readState:state,save,json});
  if(Object.hasOwn(c,'historicalTransferDateCorrection'))return correctTransferDate(c,commit,{connect,snapshot,backup,requireRun,readState:state,save,json});
