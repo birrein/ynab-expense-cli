@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {access} from 'node:fs/promises';
 import {classifyTwinSplitDedup} from './actual-runtime/domain/twin-split-dedup-policy.ts';
 import {retireTwinSplitDedup} from './actual-runtime/application/twin-split-dedup-operations.ts';
 
@@ -37,3 +38,4 @@ test('unrelated readback change leaves pending audit and cannot be marked comple
  const d={async requireRun(){return structuredClone(state)},async connect(){return{api}},async snapshot(){return structuredClone(live)},async backup(){return '/backup'},async json(){},async save(x){state=structuredClone(x)}};
  await assert.rejects(retireTwinSplitDedup(p,true,d),/Unrelated transaction changed/);assert.equal(state.historicalTwinSplitDeduplications.old.status,'pending');
 });
+test('legacy twin split dedup implementation is absent',async()=>{await assert.rejects(access(new URL('./actual-twin-split-dedup.mjs',import.meta.url)),{code:'ENOENT'});});
