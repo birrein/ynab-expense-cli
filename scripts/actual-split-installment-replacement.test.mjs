@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { classifySplitInstallmentReplacement, replaceSplitInstallments } from './actual-split-installment-replacement.mjs';
+import { classifySplitInstallmentReplacement } from './actual-runtime/domain/split-installment-replacement-policy.ts';
+import { replaceSplitInstallments } from './actual-runtime/application/split-installment-replacement-operations.ts';
 
 const fixture=()=>{
   const child=(id,amount,category,notes,order)=>({id,is_parent:false,is_child:true,parent_id:'original',account:'a',

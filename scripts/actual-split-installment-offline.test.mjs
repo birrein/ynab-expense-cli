@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as api from './actual-runtime/node_modules/@actual-app/api/dist/index.js';
-import { replaceSplitInstallments } from './actual-split-installment-replacement.mjs';
+import { replaceSplitInstallments } from './actual-runtime/application/split-installment-replacement-operations.ts';
 
 // This test creates only a synthetic budget under a temporary directory. It
 // does not connect to a server: Actual's offline API cannot reload a synced
