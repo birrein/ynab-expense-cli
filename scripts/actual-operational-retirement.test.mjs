@@ -432,6 +432,15 @@ test('retained CLI still reserves sources under pending historical income adjust
   }
 });
 
+test('installment rebalance rejects an unsupported budget without side effects', async t => {
+  for (const command of ['plan', 'apply']) {
+    await t.test(command, async t => {
+      const f = await fixture(t, { seriesRebalance: true, currency: 'EUR' });
+      await f.check(command, 'Unsupported budget\n');
+    });
+  }
+});
+
 test('retired H31 is rejected before validating historical currency', async t => {
   for (const command of ['plan', 'apply']) {
     await t.test(command, async t => {
