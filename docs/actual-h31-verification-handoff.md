@@ -1,4 +1,6 @@
-# Resume H31 verification after the remaining migrations
+# H31 verification handoff (historical)
+
+> H31 was retired in `123b8d7`, not verified as a migration. Do not resume this handoff. The prior findings and evidence below are kept for the record.
 
 **T44 / H31 is deferred until after T45–T50 at the user's request.**
 Do not change its temporary verification machinery now. Continue at T45 / H33,

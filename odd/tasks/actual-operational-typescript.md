@@ -40,8 +40,8 @@ Delivery: ask-on-risk; forecast well over 400 authored lines; chain: stacked-to-
 - [ ] T2 / S1 / inline + independent verification (risks 3 and 4) — migrate remaining daily lifecycle and separate plan/apply/remove boundaries without changing command contracts.
 - [ ] T3 / S2 / inline initially, reassess disjoint units / cashflow, categories, statements and refunds; preserve plan and write contracts.
 - [ ] T4 / S2 / inline initially, reassess disjoint units / transfers, debt and refinancing; preserve links and write order.
-- [ ] T5 / S2 / inline initially, reassess disjoint units / installments, splits, deduplication and in-scope historical corrections; preserve migration guards.
-- [ ] T6 / S1–S3, S7 / inline / verify scoped imports, runtime checks and absence of remaining in-scope .mjs; confirm excluded tools stayed operationally unchanged without executing them.
+- [x] T5 / S2, S13–S15 / historical scope closed — Earlier completed dispositions stand. H31 and H33–H38 were retired, not migrated, in `123b8d7`. See the [retirement closeout](actual-historical-tools-retirement.md) for verification and evidence.
+- [x] T6 / S1–S3, S5, S7, S10–S12 / stage closeout — Final historical retirements and removal of the unused reminder reexport (`c03a62c`) verified. The TypeScript reminder feature, prior closed exceptions, and historical audit protections remain. This does not claim removal of unrelated legacy code.
 
 - [x] T7 / S4 / inline / tracked inventory, CodeGraph and caller references, local backup plist readback; no tools executed.
 
