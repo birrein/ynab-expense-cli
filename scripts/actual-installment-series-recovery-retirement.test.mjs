@@ -5,9 +5,6 @@ import { tmpdir } from 'node:os';
 import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import * as facade from './actual-installment-series-date.mjs';
-import { classifySeriesDates } from './actual-runtime/domain/installment-series-date-policy.ts';
-import { amendSeriesDates } from './actual-runtime/application/installment-series-date-operations.ts';
 import { validateCandidate } from './actual-daily-policy.mjs';
 
 const dailyEntry = fileURLToPath(new URL('./actual-runtime/actual-daily.ts', import.meta.url));
@@ -17,12 +14,6 @@ const recoveryCandidate = {
   purchaseMessageId: 'synthetic-recovery-case',
   originalCandidate: { historicalInstallmentSeriesDateCorrection: true },
 };
-
-test('the public facade keeps classifier and amendment identities but retires manual recovery', () => {
-  assert.equal(facade.classifySeriesDates, classifySeriesDates);
-  assert.equal(facade.amendSeriesDates, amendSeriesDates);
-  assert.equal(facade.recoverSeriesAudit, undefined);
-});
 
 test('ordinary public candidate validation rejects the retired shape through its existing fallback', () => {
   assert.throws(() => validateCandidate(recoveryCandidate), {

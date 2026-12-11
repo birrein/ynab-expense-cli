@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { validateImportedAuthorization, validateSubscriptionEvidence } from './historical-amount-evidence-policy.ts';
+import { classifyHistoricalAmount } from './historical-amount-policy.ts';
 
 type Transaction = {
   id: string; account: string; date: string; amount: number; payee: string; category: string;
@@ -26,10 +27,6 @@ type ImportedCandidate = {
     goodsAmount: number; serviceAmount: number; legacyMerchant?: string;
   }; evidence: string;
 };
-type LegacyClassifier = (candidate: unknown, snapshot: unknown, ledger: unknown) => unknown;
-const legacyModule: { classifyHistoricalAmount: LegacyClassifier } = await import(new URL('../../actual-historical-amount.mjs', import.meta.url).href);
-const classifyHistoricalAmount = legacyModule.classifyHistoricalAmount;
-
 const old: Transaction = {
   id: 'tx', account: 'a', date: '2024-04-17', amount: -176400, payee: 'merchant', category: 'games',
   notes: 'YouTube Premium', imported_id: null, is_parent: false, is_child: false, parent_id: null,
@@ -94,12 +91,6 @@ const expectNativeError = (validate: () => void, metadata: AssertionErrorMetadat
   assert.ok(error instanceof Error, 'Native validator must reject this fixture');
   assert.deepEqual(errorMetadata(error), metadata);
 };
-const expectLegacyError = (candidate: SubscriptionCandidate | ImportedCandidate, state: Snapshot, metadata: AssertionErrorMetadata) => {
-  let error;
-  try { classifyHistoricalAmount(candidate, state, {}); } catch (caught) { error = caught; }
-  assert.ok(error instanceof Error, 'Legacy classifier must reject this fixture');
-  assert.deepEqual(errorMetadata(error), metadata);
-};
 const assertionFailure = (message: string): AssertionErrorMetadata => ({
   name: 'AssertionError', message, actual: false, expected: true, operator: '==',
   code: 'ERR_ASSERTION', generatedMessage: false,
@@ -137,33 +128,33 @@ test('imported authorization validator preserves source uniqueness and legacy pr
   expectNativeError(() => validateImportedAuthorization(legacy.candidate, legacy.snapshot), assertionFailure('Legacy source provenance missing'));
 });
 
-test('legacy classifier oracle: subscription billing date failure metadata', () => {
+test('full classifier contract: subscription billing date failure metadata', () => {
   const { candidate, snapshot: state } = subscriptionFixture();
   candidate.subscriptionEvidence.previous.date = '2024-03-18';
-  expectLegacyError(candidate, state, assertionFailure('Subscription billing dates mismatch'));
+  expectNativeError(() => classifyHistoricalAmount(candidate, state, {}), assertionFailure('Subscription billing dates mismatch'));
 });
 
-test('legacy classifier oracle: subscription bounds failure metadata', () => {
+test('full classifier contract: subscription bounds failure metadata', () => {
   const { candidate, snapshot: state } = subscriptionFixture();
   candidate.newAmount = -200000;
-  expectLegacyError(candidate, state, assertionFailure('Subscription correction exceeds bounds'));
+  expectNativeError(() => classifyHistoricalAmount(candidate, state, {}), assertionFailure('Subscription correction exceeds bounds'));
 });
 
-test('legacy classifier oracle: imported Gmail source uniqueness failure metadata', () => {
+test('full classifier contract: imported Gmail source uniqueness failure metadata', () => {
   const { candidate, snapshot: state } = importedFixture();
   candidate.importedAuthorizationEvidence.orderId = candidate.importedAuthorizationEvidence.noticeId;
-  expectLegacyError(candidate, state, assertionFailure('Three distinct Gmail sources required'));
+  expectNativeError(() => classifyHistoricalAmount(candidate, state, {}), assertionFailure('Three distinct Gmail sources required'));
 });
 
-test('legacy classifier oracle: imported goods and service arithmetic failure metadata', () => {
+test('full classifier contract: imported goods and service arithmetic failure metadata', () => {
   const { candidate, snapshot: state } = importedFixture();
   candidate.importedAuthorizationEvidence.goodsAmount += 1000;
-  expectLegacyError(candidate, state, assertionFailure('Final amount does not match goods and service'));
+  expectNativeError(() => classifyHistoricalAmount(candidate, state, {}), assertionFailure('Final amount does not match goods and service'));
 });
 
-test('legacy classifier oracle: legacy merchant provenance failure metadata', () => {
+test('full classifier contract: legacy merchant provenance failure metadata', () => {
   const { candidate, snapshot: state } = importedFixture({ legacy: true });
   candidate.oldTransaction.notes = candidate.oldTransaction.notes.replace('source=ynab-expense-cli', 'source=legacy');
   state.transactions[0] = structuredClone(candidate.oldTransaction);
-  expectLegacyError(candidate, state, assertionFailure('Legacy source provenance missing'));
+  expectNativeError(() => classifyHistoricalAmount(candidate, state, {}), assertionFailure('Legacy source provenance missing'));
 });

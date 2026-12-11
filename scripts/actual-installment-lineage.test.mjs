@@ -79,7 +79,7 @@ test('later neighbor mutation fails without a matching complete audit',()=>{
  }
 });
 
-import {assertAuditedLineage as lineagePublicHelper} from './actual-installment-lineage.mjs';
+import {assertAuditedLineage as lineagePublicHelper} from './actual-runtime/domain/shared-installment-lineage-policy.ts';
 
 const lineageContractTransaction=(id,n,date,amount=-10000)=>({
  id,account:'account',date,amount,payee:'merchant',category:'cat',

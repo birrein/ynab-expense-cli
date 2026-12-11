@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { validateStatementSeries } from './historical-amount-statement-series-policy.ts';
+import { classifyHistoricalAmount } from './historical-amount-policy.ts';
 import { assertAuditedLineage } from './shared-installment-lineage-policy.ts';
 
 type Snapshot = { id: string; account: string; date: string; amount: number; payee: string; category: string; notes: string; is_parent?: boolean; is_child?: boolean; transfer_id?: string | null; cleared: boolean; [key: string]: unknown };
@@ -75,9 +76,6 @@ test('native policy accepts same-month day variation when snapshots match',()=>{
 });
 
 test('public classifier preserves repeated statement-series getter reads and exact rejection',async()=>{
-  type Plan={action:string;id:string;oldAmount:number;newAmount:number;balanceDelta?:number};
-  type PublicModule={classifyHistoricalAmount:(p:unknown,s:unknown,ledger:unknown)=>Plan};
-  const {classifyHistoricalAmount}=await import(new URL('../../actual-historical-amount.mjs',import.meta.url).href) as PublicModule;
   const make=(changing:boolean)=>{
     const f=fixture();let reads=0,numberReads=0;
     const previous={...f.previous,date:'2024-08-02'},next={...f.other,date:'2024-10-30'};

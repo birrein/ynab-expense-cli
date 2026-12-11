@@ -28,8 +28,6 @@ type Snapshot = {
   transactions: Transaction[];
 };
 
-const target = (process.env.INSTALLMENT_SERIES_DATE_TARGET ?? 'both').toLowerCase();
-const legacy: PolicyModule = await import(new URL('../../actual-installment-series-date.mjs', import.meta.url).href);
 
 const transaction = (number: number, date: string, cleared = false): Transaction => ({
   id: `t${number}`, account: 'account', payee: 'payee', category: 'category',
@@ -316,8 +314,7 @@ function register(label: string, load: () => Promise<Classifier>): void {
   });
 }
 
-if (target === 'legacy' || target === 'both') register('legacy oracle', async () => legacy.classifySeriesDates);
-if (target === 'native' || target === 'both') register('native contract', async () => {
+register('native contract', async () => {
   const native: PolicyModule = await import(new URL('./installment-series-date-policy.ts', import.meta.url).href);
   assert.equal(native.classifySeriesDates.length, 3);
   return native.classifySeriesDates;

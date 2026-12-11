@@ -355,8 +355,6 @@ function register(label: string, load: Loader): void {
   });
 }
 
-const legacy: Module = await import(new URL('../../actual-historical-amount.mjs', import.meta.url).href);
-register('legacy oracle', async () => legacy.correctHistoricalAmount);
 register('native contract', async () => {
   const native: Module = await import(new URL('./historical-amount-operations.ts', import.meta.url).href);
   assert.equal(native.correctHistoricalAmount.length, 3);

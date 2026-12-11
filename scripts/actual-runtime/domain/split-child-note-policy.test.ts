@@ -2,8 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { classifySplitChildNote } from './split-child-note-policy.ts';
 import type { SplitNoteCandidate, SplitNoteSnapshot, SplitNoteLedger, SplitNoteTransaction } from './split-child-note-policy.ts';
-// @ts-expect-error Legacy oracle is test-only; production policy never imports it.
-import { classifySplitChildNote as legacy } from '../../actual-split-child-note.mjs';
 
 const currencies = { CLP: {} };
 function fixture(linked = false) {
@@ -57,26 +55,46 @@ function amended(f: Fixture) {
   return decision;
 }
 
-test('ordinary shape, keys, outcomes and legacy rejection precedence remain unchanged', () => {
+test('ordinary shape, keys and outcomes match independently specified behavior', () => {
   const f = fixture();
-  unchanged(f, () => assert.deepEqual(run(f), legacy(f.p,f.s,f.l)));
+  unchanged(f, () => assert.deepEqual(run(f), {
+    action:'amend', id:'p', childId:'c1',
+    newNotes:'gross food\nsource=protected\nrefundOf=original\nreference=receipt\nhttps://example.invalid/receipt #keep',
+  }));
   assert.deepEqual(Object.keys(run(f)), ['action','id','childId','newNotes']);
   const decision = amended(f);
   unchanged(f, () => assert.deepEqual(run(f), {...decision, action:'existing'}));
-  for (const mutate of [
-    (x: Fixture) => { x.p.newText='https://bad/'; },
-    (x: Fixture) => { x.p.childId='other'; },
-    (x: Fixture) => { x.s.transactions[0]!.amount=-999; },
-    (x: Fixture) => { x.l.records.aaaa!.amount=-3; },
-    (x: Fixture) => { x.p.oldText='missing'; },
-    (x: Fixture) => { x.p.evidence='short'; x.p.oldText='missing'; },
-  ]) {
+  const truthyFailure = (expression: string, actual: unknown) => ({
+    message: `The expression evaluated to a falsy value:\n\n  ${expression}\n`,
+    actual, expected: true, operator: '==',
+  });
+  type Rejection = { message: string; actual: unknown; expected: unknown; operator: string };
+  const cases: [(x: Fixture) => void, (x: Fixture) => Rejection][] = [
+    [x => { x.p.newText='https://bad/'; }, () => truthyFailure(
+      String.raw`assert(typeof v==='string'&&v&&!/[\r\n#]|https?:|source\s*=|refundOf\s*=/i.test(v))`, false,
+    )],
+    [x => { x.p.childId='other'; }, () => truthyFailure("assert(child&&typeof child.notes==='string')", undefined)],
+    [x => { x.s.transactions[0]!.amount=-999; }, x => ({
+      message: "Split changed or previous write interrupted\n+ actual - expected\n\n  {\n    account: 'a',\n+   amount: -999,\n-   amount: -1000,\n    category: null,\n    cleared: false,\n    date: '2026-02-24',\n    id: 'p',\n    imported_id: 'gmail:aaaa',\n",
+      actual: x.s.transactions[0], expected: x.p.oldParent, operator: 'deepStrictEqual',
+    })],
+    [x => { x.l.records.aaaa!.amount=-3; }, x => ({
+      message: "Source ledger mismatch\n+ actual - expected\n\n  {\n    account: 'a',\n+   amount: -3,\n-   amount: -1000,\n    category: null,\n    currency: 'CLP',\n    date: '2026-02-24',\n    sourceIds: [\n      'aaaa'\n",
+      actual: x.l.records.aaaa, expected: x.p.oldRecord, operator: 'deepStrictEqual',
+    })],
+    [x => { x.p.oldText='missing'; }, () => ({
+      message: 'Expected values to be strictly equal:\n\n1 !== 2\n', actual: 1, expected: 2, operator: 'strictEqual',
+    })],
+    [x => { x.p.evidence='short'; x.p.oldText='missing'; }, () => truthyFailure(
+      "assert(typeof p.evidence==='string'&&p.evidence.length>=30)", false,
+    )],
+  ];
+  for (const [mutate, expected] of cases) {
     const x = fixture(); mutate(x);
-    let expected: unknown;
-    try { legacy(x.p,x.s,x.l); } catch (error) { expected=error; }
     unchanged(x, () => assert.throws(() => run(x), (error: unknown) => {
-      assert.ok(error instanceof assert.AssertionError && expected instanceof assert.AssertionError);
-      for (const key of ['message','actual','expected','operator','code'] as const) assert.deepEqual(error[key],expected[key]);
+      assert.ok(error instanceof assert.AssertionError);
+      const { message, actual, expected: expectedValue, operator, code } = error;
+      assert.deepEqual({ message, actual, expected: expectedValue, operator, code }, { ...expected(x), code: 'ERR_ASSERTION' });
       return true;
     }));
   }

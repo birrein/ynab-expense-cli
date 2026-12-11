@@ -45,8 +45,6 @@ type Harness = {
   setLive(snapshot: Snapshot): void; setLedger(ledger: Ledger): void; expectReceiver(value: Dependencies): void;
 };
 
-const targetMode = (process.env.INSTALLMENT_SERIES_DATE_OPERATIONS_TARGET ?? 'both').toLowerCase();
-const legacy: Subject = await import(new URL('../../actual-installment-series-date.mjs', import.meta.url).href);
 async function native(): Promise<Amend> {
   const module = await import(new URL('./installment-series-date-operations.ts', import.meta.url).href) as Subject;
   assert.equal(module.amendSeriesDates.length, 3);
@@ -393,5 +391,4 @@ function register(label: string, load: () => Promise<Amend>): void {
   });
 }
 
-if (targetMode === 'legacy' || targetMode === 'both') register('legacy oracle', async () => legacy.amendSeriesDates);
-if (targetMode === 'both' || targetMode === 'native') register('native application', native);
+register('native application', native);

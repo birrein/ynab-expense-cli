@@ -12,6 +12,19 @@ const operationsURL = new URL('./actual-daily-operations.mjs', import.meta.url);
 test('H29 legacy module is absent after native migration', async () => {
   await assert.rejects(stat(new URL('./actual-split-dedup.mjs', import.meta.url)), { code: 'ENOENT' });
 });
+const retiredCompatibilityModules = [
+  'actual-historical-amount.mjs', 'actual-historical-income-date.mjs',
+  'actual-installment-date.mjs', 'actual-installment-lineage.mjs', 'actual-installment-series-date.mjs',
+  'actual-payment-transfer.mjs', 'actual-split-child-note.mjs', 'actual-transfer-date.mjs',
+  'actual-transfer-destination.mjs', 'actual-transfer-posting-dates.mjs',
+];
+
+for (const file of retiredCompatibilityModules) {
+  test(`retired TypeScript compatibility module ${file} is absent`, async () => {
+    await assert.rejects(stat(new URL(`./${file}`, import.meta.url)), { code: 'ENOENT' });
+  });
+}
+
 const retiredOperations = ['splitIncidentRecovery', 'providerRideDedup', 'uberSplitDuplicate', 'uberCashReconstruction', 'mixedUberCashSplit', 'mixedUberCashComponent', 'mixedUberCashNoteAmendment', 'unbilledBundledSubscriptionRetirement'];
 const retiredHistoricalOperations = [
   'historicalDuplicateExpenseRetirement', 'historicalSplitInstallmentReplacement',

@@ -19,7 +19,6 @@ interface AssertionMetadata {
   code: string;
   generatedMessage: boolean;
 }
-const legacy: LegacyModule = await import(new URL('../../actual-historical-amount.mjs', import.meta.url).href);
 
 const old = {
   id: 'target', account: 'a', date: '2024-09-19', amount: -14958400,
@@ -233,7 +232,6 @@ test(`${label}: malformed public input keeps the raw runtime error rather than a
 });
 }
 
-registerOracles('legacy oracle', async () => legacy.classifyHistoricalAmount);
 registerOracles('native contract', async () => {
   const native: LegacyModule = await import(new URL('./historical-amount-policy.ts', import.meta.url).href);
   assert.equal(native.classifyHistoricalAmount.length, 3);

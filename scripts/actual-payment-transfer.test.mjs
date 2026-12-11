@@ -15,7 +15,7 @@ const creditFixture=()=>{
  const old={id:'old-credit',account:'b',date:'2025-03-03',amount:10000000,payee:null,category:null,notes:'Pending origin',imported_id:null,transfer_id:null,cleared:false,reconciled:false};
  return {p:{historicalCreditTransferConversion:true,currency:'CLP',oldTransaction:old,originAccount:'a',receiptMessageId:'abcdef1234567890',statementFileId:'statement123',notes:'Own transfer\nhttps://mail.google.com/mail/u/0/#all/abcdef1234567890\nhttps://drive.google.com/file/d/statement123/view',evidence:'Sender receipt and receiving bank statement were independently reviewed.'},s:{...structuredClone(s),transactions:[structuredClone(old)],balances:{a:0,b:10000000}},ledger:{}};
 };
-test('historical incoming transfer converter reexports the guarded native classifier',async()=>{let m=await import('./actual-payment-transfer.mjs');assert.equal(typeof m.classifyHistoricalCreditTransfer,'function');assert.equal(m.classifyHistoricalCreditTransfer,classifyHistoricalCreditTransfer);const {p,s,ledger}=creditFixture();assert.deepEqual(classifyHistoricalCreditTransfer(p,s,ledger),{action:'convert',id:'old-credit',newPayee:'to-a'})});
+test('native historical incoming transfer classifier returns the exact conversion plan',()=>{const {p,s,ledger}=creditFixture();assert.deepEqual(classifyHistoricalCreditTransfer(p,s,ledger),{action:'convert',id:'old-credit',newPayee:'to-a'})});
 test('incoming transfer rejects identity, source, duplication and pending audit',()=>{for(const mutate of [
  ({p})=>p.receiptMessageId='bad',({p})=>p.statementFileId='bad',({p})=>p.notes='missing links',({p})=>p.originAccount='b',({s})=>s.transactions[0].notes='changed',({s})=>s.transactions.push({id:'elsewhere',account:'a',date:'2024-01-01',amount:-1,notes:'https://mail.google.com/mail/u/0/#all/abcdef1234567890'}),({s})=>s.transactions[0].cleared=true,({s})=>s.transactions.push({id:'duplicate',account:'a',date:'2025-03-03',amount:-10000000}),({ledger})=>ledger.historicalCreditTransferConversions={'old-credit':{status:'pending'}},({ledger})=>ledger.records={'abcdef1234567890':{transactionId:'other'}},({ledger})=>ledger.cashflows={'bank:other':{id:'other',sourceIds:['abcdef1234567890']}}
  ]){const x=creditFixture();mutate(x);assert.throws(()=>classifyHistoricalCreditTransfer(x.p,x.s,x.ledger))}});
@@ -45,7 +45,7 @@ test('completed conversion accepts extra leg metadata but rejects own undefined 
 test('incoming transfer backs up, audits pending, converts once and verifies retry',async()=>{const {p,s}=creditFixture();let live=structuredClone(s),ledger={},events=[];let api={async sync(){},async shutdown(){},async updateTransaction(id,patch){assert.equal(ledger.historicalCreditTransferConversions[id].status,'pending');events.push('write');Object.assign(live.transactions[0],patch,{transfer_id:'leg'});live.transactions.push({id:'leg',account:'a',date:p.oldTransaction.date,amount:-p.oldTransaction.amount,payee:'to-b',category:null,imported_id:null,notes:p.notes,transfer_id:id});live.balances.a=-10000000}};const d={async connect(){return{api}},async snapshot(){return structuredClone(live)},async readState(){return structuredClone(ledger)},async requireRun(){return structuredClone(ledger)},async backup(){events.push('backup');return'/backup'},async json(){},async save(x){ledger=structuredClone(x)}};assert((await convertHistoricalCreditTransfer(p,true,d)).verified);assert.equal(ledger.historicalCreditTransferConversions[p.oldTransaction.id].status,'complete');assert((await convertHistoricalCreditTransfer(p,true,d)).verified);assert.deepEqual(events,['backup','write'])});
 
 test('independent execution preserves receivers, live budget reads and complete-audit retry', async () => {
- const {convertHistoricalCreditTransfer:convert}=await import('./actual-payment-transfer.mjs');
+ const convert=convertHistoricalCreditTransfer;
  const {BUDGETS}=await import('./actual-daily-policy.mjs');
  const {p,s}=creditFixture();let live=structuredClone(s),ledger={sentinel:{notes:'keep'}},pending,reads=0,backups=0,writes=0,saves=0;
  const descriptor=Object.getOwnPropertyDescriptor(BUDGETS.CLP,'syncId');
@@ -60,7 +60,7 @@ test('independent execution preserves receivers, live budget reads and complete-
 });
 
 test('independent execution lost update acknowledgment leaves pending and refuses another write', async () => {
- const {convertHistoricalCreditTransfer:convert}=await import('./actual-payment-transfer.mjs');
+ const convert=convertHistoricalCreditTransfer;
  const {p,s}=creditFixture();let live=structuredClone(s),ledger={},backups=0,writes=0,shutdowns=0;
  const api={async sync(){},async shutdown(){shutdowns++},async updateTransaction(id,patch){writes++;assert.equal(ledger.historicalCreditTransferConversions[id].status,'pending');Object.assign(live.transactions[0],patch,{transfer_id:'leg'});live.transactions.push({id:'leg',account:'a',date:p.oldTransaction.date,amount:-p.oldTransaction.amount,payee:'to-b',category:null,imported_id:null,notes:p.notes,transfer_id:id});live.balances.a=-p.oldTransaction.amount;throw Error('lost update acknowledgment')}};
  const d={async requireRun(){return structuredClone(ledger)},async connect(){return {api}},async snapshot(){return structuredClone(live)},async backup(){backups++;return '/backup'},async json(){},async save(value){ledger=structuredClone(value)}};
@@ -70,7 +70,7 @@ test('independent execution lost update acknowledgment leaves pending and refuse
 });
 
 test('independent execution same-count duplicate readback cannot produce after artifact or complete audit', async () => {
- const {convertHistoricalCreditTransfer:convert}=await import('./actual-payment-transfer.mjs');
+ const convert=convertHistoricalCreditTransfer;
  const {p,s}=creditFixture();s.transactions.push({id:'other-one',account:'b',date:'2024-01-01',amount:1,notes:'one'},{id:'other-two',account:'b',date:'2024-01-02',amount:2,notes:'two'});s.balances.b+=3;
  let live=structuredClone(s),ledger={},connects=0;const artifacts=[];
  const api={async sync(){},async shutdown(){},async updateTransaction(id,patch){Object.assign(live.transactions[0],patch,{transfer_id:'leg'});live.transactions.push({id:'leg',account:'a',date:p.oldTransaction.date,amount:-p.oldTransaction.amount,payee:'to-b',category:null,imported_id:null,notes:p.notes,transfer_id:id});live.balances.a=-p.oldTransaction.amount}};

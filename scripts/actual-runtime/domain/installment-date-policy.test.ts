@@ -25,7 +25,6 @@ type AssertionMetadata = {
   code: string; generatedMessage: boolean;
 };
 
-const legacy: Module = await import(new URL('../../actual-installment-date.mjs', import.meta.url).href);
 const tx = (id: string, date: string, number: number): Transaction => ({
   id, account: 'account', payee: 'payee', category: 'category', amount: -1700700,
   date, notes: `Radar ${number}/12 #cuotas`, imported_id: null, is_parent: false,
@@ -345,7 +344,6 @@ function registerOracles(label: string, load: () => Promise<Classifier>): void {
   });
 }
 
-registerOracles('legacy oracle', async () => legacy.classifyInstallmentDate);
 registerOracles('native contract', async () => {
   const native: Module = await import(new URL('./installment-date-policy.ts', import.meta.url).href);
   assert.equal(native.classifyInstallmentDate.length, 3);

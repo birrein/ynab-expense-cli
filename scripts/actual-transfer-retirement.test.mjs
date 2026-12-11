@@ -1,13 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import * as legacy from './actual-transfer-destination.mjs';
 import { classifyTransferRetirement } from './actual-runtime/domain/transfer-retirement-policy.ts';
 import { retireHistoricalTransfer } from './actual-runtime/adapters/transfer-retirement-adapter.ts';
-
-test('legacy facade directly reexports the native historical retirement operations', () => {
-  assert.equal(legacy.classifyTransferRetirement, classifyTransferRetirement);
-  assert.equal(legacy.retireHistoricalTransfer, retireHistoricalTransfer);
-});
 
 const p = { historicalTransferRetirement: true, currency: 'CLP', originId: 'o', legId: 'l', originAccount: 'a', destination: 'b', date: '2026-04-01', amount: -42300000, driveFileIds: ['statementOne', 'statementTwo'], evidence: 'Both reviewed bank statements cover both accounts and date and show no transfer.' };
 const snap = () => ({ accounts: [{ id: 'a' }, { id: 'b' }], payees: [{ id: 'pa', transfer_acct: 'a' }, { id: 'pb', transfer_acct: 'b' }], transactions: [{ id: 'o', account: 'a', payee: 'pb', transfer_id: 'l', date: p.date, amount: p.amount, notes: null, imported_id: null }, { id: 'l', account: 'b', payee: 'pa', transfer_id: 'o', date: p.date, amount: -p.amount, notes: null, imported_id: null }], balances: { a: -42300000, b: 42300000 }, categories: [], rules: [], schedules: [] });

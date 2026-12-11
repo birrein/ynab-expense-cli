@@ -165,7 +165,6 @@ function harness(initial: Snapshot, initialLedger: Ledger): Harness {
   };
 }
 
-const legacy: Module = await import(new URL('../../actual-installment-date.mjs', import.meta.url).href);
 async function native(): Promise<Amend> {
   const module = await import(new URL('./installment-date-operations.ts', import.meta.url).href) as Module;
   assert.equal(module.amendInstallmentDate.length, 3);
@@ -415,5 +414,4 @@ function group(label: string, load: () => Promise<Amend>): void {
   });
 }
 
-group('legacy oracle', async () => legacy.amendInstallmentDate);
 group('native application', native);
