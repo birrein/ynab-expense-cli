@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -52,6 +52,10 @@ const assertFinancial = (budget, before) => {
   for (const key of ['accounts', 'transactions', 'categories', 'payees', 'balances']) assert.deepEqual(budget[key], before[key], key);
   assert.deepEqual(budget.rules[0], before.rules[0]); assert.deepEqual(budget.schedules[0], before.schedules[0]);
 };
+
+test('the retired debt reminder compatibility module is absent', async () => {
+  await assert.rejects(stat(new URL(legacyURL)), { code: 'ENOENT' });
+});
 
 test('persisted reminder DAILY plan/apply/retry is nonposting, audited and independent of legacy module', async t => {
   const f = await fixture(t);
