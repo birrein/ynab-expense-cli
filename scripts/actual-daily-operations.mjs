@@ -55,7 +55,17 @@ function validateLive(c,s){
  const cats=[c.category,...(c.splits??[]).map(x=>x.category)].filter(Boolean);
  for(const id of cats)assert(s.categories.some(x=>x.id===id&&!x.hidden),'Unknown/hidden category');
 }
+const retiredHistoricalOperations=new Set([
+ 'historicalDuplicateExpenseRetirement',
+ 'historicalSplitInstallmentReplacement',
+ 'historicalCardTotalReplacement',
+ 'installmentTotalRetirement',
+ 'historicalPartialAccountMigration',
+ 'partialHistoricalIncomeDedup',
+ 'crossAccountRefundOverlap',
+]);
 async function financial(c,commit,noteOperation){
+ for(const key of retiredHistoricalOperations)if(Object.hasOwn(c,key))throw new Error(`Retired historical operation: ${key}`);
  if(Object.hasOwn(c,'splitChildNoteAmendment')&&!noteOperation){
   const {createSplitChildNoteAdapter}=await import('./actual-runtime/adapters/split-child-note-adapter.ts');
   const adapter=createSplitChildNoteAdapter({BUDGETS,root,runId:option('--run-id'),lock:dailyWriteLock,connect,snapshot,backup,requireRun,save,json});
@@ -74,7 +84,6 @@ async function financial(c,commit,noteOperation){
  {const l=guarded?await requireRun():await state();if(!Object.hasOwn(c,'marketplaceHeldRefund')&&Object.keys(l.marketplaceHeldRefunds??{}).length&&(await import('./actual-runtime/domain/marketplace-held-refund-policy.ts')).heldRefundSourceConflict(c,l))return {action:'review',reason:'Source reserved by marketplace held refund'};}
  {const l=guarded?await requireRun():await state();if(!Object.hasOwn(c,'partialHistoricalIncomeDedup')&&Object.values(l.partialHistoricalIncomeDedups??{}).some(x=>x?.status==='pending')&&(await import('./actual-partial-income-dedup.mjs')).pendingPartialIncomeConflict(c,l))return {action:'review',reason:'Source reserved by pending income adjustment'};}
  {const l=guarded?await requireRun():await state();if(!Object.hasOwn(c,'marketplaceSaleTransfer')&&Object.keys(l.marketplaceSaleTransfers??{}).length&&(await import('./actual-runtime/domain/marketplace-sale-transfer-policy.ts')).marketplaceSourceConflict(c,l))return {action:'review',reason:'Source reserved by marketplace sale transfer'};if(Object.values(l.distinctInterestIntents??{}).some(x=>x?.status==='pending')&&(await import('./actual-runtime/domain/cashflow-policy.ts')).pendingInterestSourceConflict(c,l))return {action:'review',reason:'Source reserved by pending interest intent'};if(!Object.hasOwn(c,'crossAccountStatementRefund')&&!Object.hasOwn(c,'linkedRefundCategoryResolution')&&Object.values(l.crossAccountStatementRefunds??{}).some(x=>['pending','registered-pending-category'].includes(x?.status))&&(await import('./actual-runtime/domain/linked-refund-category-policy.ts')).pendingRefundPairConflict(c,l))return {action:'review',reason:'Linked refund pair requires paired category resolution'};}
- if(!noteOperation&&Object.hasOwn(c,'partialHistoricalIncomeDedup'))return (await import('./actual-partial-income-dedup.mjs')).adjustPartialIncomeDedup(c,commit,{connect,snapshot,backup,requireRun,readState:state,save,json,expectedPlan:option('--expected-plan')});
  if(!noteOperation&&(Object.hasOwn(c,'statementCredit')||Object.hasOwn(c,'statementCreditResolution'))){const [{registerStatementCredit,resolveStatementCredit},{createStatementCreditAdapter}]=await Promise.all([import('./actual-runtime/application/statement-credit-operations.ts'),import('./actual-runtime/adapters/statement-credit-adapter.ts')]),d=createStatementCreditAdapter({BUDGETS,connect,snapshot,backup,requireRun,readState:state,save,json,expectedPlan:option('--expected-plan'),readDashboard:async api=>(await api.runQuery(api.q('dashboard').select('*'))).data,updateWidget:async(rt,w)=>rt.send('dashboard-update-widget',w)});return Object.hasOwn(c,'statementCredit')?registerStatementCredit(c,commit,d):resolveStatementCredit(c,commit,d);}
  if(Object.hasOwn(c,'splitChildNoteAmendment'))return noteOperation();
  if(Object.hasOwn(c,'investmentFxCategory'))return (await import('./actual-runtime/application/investment-fx-category-operations.ts')).ensureFxCategory(c,commit,{connect,snapshot,backup,requireRun,readState:state,save,json,budgets:BUDGETS});
@@ -96,12 +105,9 @@ async function financial(c,commit,noteOperation){
  if(Object.hasOwn(c,'marketplaceSaleTransfer'))return (await import('./actual-runtime/application/marketplace-sale-transfer-operations.ts')).reconcileMarketplaceSaleTransfer(c,commit,{budgets:BUDGETS,connect,snapshot,backup,requireRun,readState:state,save,json,expectedPlan:option('--expected-plan')});
  if(Object.hasOwn(c,'statementRefund')){const [{registerStatementRefund},{createStatementRefundAdapter}]=await Promise.all([import('./actual-runtime/application/statement-refund-operations.ts'),import('./actual-runtime/adapters/statement-refund-adapter.ts')]);return registerStatementRefund(c,commit,createStatementRefundAdapter({budgets:BUDGETS,connect:async syncId=>({api:(await connect(syncId)).api}),snapshot,backup,requireRun,readState:state,save,json}));}
  if(Object.hasOwn(c,'datedSplitPurchaseRefund'))return (await import('./actual-runtime/application/dated-split-refund-operations.ts')).registerDatedSplitRefund(c,commit,{connect,snapshot,backup,requireRun,readState:state,save,json});
- if(Object.hasOwn(c,'historicalSplitInstallmentReplacement'))return (await import('./actual-runtime/application/split-installment-replacement-operations.ts')).replaceSplitInstallments(c,commit,{connect,snapshot,backup,requireRun,readState:state,save,json,today});
- if(Object.hasOwn(c,'historicalCardTotalReplacement'))return (await import('./actual-historical-total-replacement.mjs')).replaceHistoricalTotal(c,commit,{connect,snapshot,backup,requireRun,readState:state,save,json,today});
  if(Object.hasOwn(c,'historicalInstallmentDateCorrection'))return (await import('./actual-runtime/adapters/installment-date-adapter.ts')).amendInstallmentDate(c,commit,{connect,snapshot,backup,requireRun,readState:state,save,json});
  if(Object.hasOwn(c,'historicalInstallmentSeriesDateCorrection'))return (await import('./actual-runtime/adapters/installment-series-date-adapter.ts')).amendSeriesDates(c,commit,{connect,snapshot,backup,requireRun,readState:state,save,json});
  if(Object.hasOwn(c,'cardRefinancing'))return (await import('./actual-runtime/adapters/card-refinancing-adapter.ts')).createRefinancing(c,commit,{connect,snapshot,backup,requireRun,readState:state,save,json,today,budgets:BUDGETS});
- if(Object.hasOwn(c,'installmentTotalRetirement'))return (await import('./actual-installment-total-dedup.mjs')).retireInstallmentTotal(c,commit,{connect,snapshot,backup,requireRun,readState:state,save,json});
  if(Object.hasOwn(c,'accountRename'))return (await import('./actual-runtime/application/account-rename-operations.ts')).renameAccount(c,commit,{connect,snapshot,backup,requireRun,readState:state,save,json,equal,budgets:BUDGETS});
  if(Object.hasOwn(c,'cashflowCategoryResolution')){
   const [{resolveCashflowCategory},{createCashflowCategoryAdapter}]=await Promise.all([
@@ -114,8 +120,6 @@ async function financial(c,commit,noteOperation){
  if(Object.hasOwn(c,'cashflowSplitResolution')){const [{resolveCashflowSplit},{createCashflowSplitAdapter}]=await Promise.all([import('./actual-runtime/application/resolve-cashflow-split.ts'),import('./actual-runtime/adapters/cashflow-split-adapter.ts')]);return resolveCashflowSplit(c,commit,createCashflowSplitAdapter({BUDGETS,connect,snapshot,backup,requireRun,readState:state,save,json}));}
  if(Object.hasOwn(c,'cashflowNotesAmendment')){const [{amendCashflowNotes},{createCashflowNoteAdapter}]=await Promise.all([import('./actual-runtime/application/amend-cashflow-notes.ts'),import('./actual-runtime/adapters/cashflow-note-adapter.ts')]);return amendCashflowNotes(c,commit,createCashflowNoteAdapter({BUDGETS,connect,snapshot,backup,requireRun,readState:state,save,json}));}
  if(Object.hasOwn(c,'historicalExpenseAmountCorrection'))return (await import('./actual-runtime/adapters/historical-amount-adapter.ts')).correctHistoricalAmount(c,commit,{connect,snapshot,backup,requireRun,readState:state,save,json});
- if(Object.hasOwn(c,'historicalPartialAccountMigration'))return (await import('./actual-partial-account-migration.mjs')).migratePartialAccount(c,commit,{connect,snapshot,backup,requireRun,readState:state,save,json,expectedPlan:option('--expected-plan'),readDashboard:async api=>(await api.runQuery(api.q('dashboard').select('*'))).data});
- if(Object.hasOwn(c,'crossAccountRefundOverlap'))return (await import('./actual-cross-account-overlap.mjs')).retireCrossAccountOverlap(c,commit,{connect,snapshot,backup,requireRun,readState:state,save,json,expectedPlan:option('--expected-plan'),readDashboard:async api=>(await api.runQuery(api.q('dashboard').select('*'))).data});
  if(Object.hasOwn(c,'historicalProviderNote'))return (await import('./actual-runtime/application/historical-provider-note-operations.ts')).amendHistoricalProviderNote(c,commit,{connect,snapshot,backup,requireRun,readState:state,save,json});
  if(Object.hasOwn(c,'historicalSplitDateCorrection'))return (await import('./actual-runtime/application/historical-split-date-operations.ts')).correctSplitDate(c,commit,{connect,snapshot,backup,requireRun,readState:state,save,json});
  if(Object.hasOwn(c,'historicalSplitAmountCorrection'))return (await import('./actual-runtime/application/historical-split-amount-operations.ts')).correctSplitAmount(c,commit,{connect,snapshot,backup,requireRun,readState:state,save,json});
@@ -131,7 +135,6 @@ async function financial(c,commit,noteOperation){
  if(Object.hasOwn(c,'historicalTransferOriginCorrection'))return (await import('./actual-runtime/application/historical-transfer-origin-operations.ts')).correctTransferOrigin(c,commit,{connect,snapshot,backup,requireRun,readState:state,save,json});
  if(Object.hasOwn(c,'aggregateTransferRetirement'))return (await import('./actual-runtime/application/aggregate-transfer-operations.ts')).retireAggregateTransfer(c,commit,{connect,snapshot,backup,requireRun,readState:state,save,json});
  if(Object.hasOwn(c,'aggregateDuplicateRetirement'))return (await import('./actual-runtime/application/aggregate-dedup-operations.ts')).retireAggregateDedup(c,commit,{connect,snapshot,backup,requireRun,readState:state,save,json});
- if(Object.hasOwn(c,'historicalDuplicateExpenseRetirement'))return (await import('./actual-runtime/application/duplicate-expense-operations.ts')).retireDuplicateExpense(c,commit,{connect,snapshot,backup,requireRun,readState:state,save,json});
  if(Object.hasOwn(c,'historicalCreditTransferConversion'))return convertHistoricalCreditTransfer(c,commit,{connect,snapshot,backup,requireRun,readState:state,save,json});
  if(Object.hasOwn(c,'paymentTransferConversion'))return (await import('./actual-runtime/adapters/payment-transfer-adapter.ts')).convertPaymentTransfer(c,commit,{connect,snapshot,backup,requireRun,readState:state,save,json});
  if(Object.hasOwn(c,'verifiedCreditLineAccount'))return (await import('./actual-runtime/application/credit-line-account-operations.ts')).createVerifiedCreditLine(c,commit,{connect,snapshot,backup,requireRun,readState:state,save,json});

@@ -13,6 +13,12 @@ test('H29 legacy module is absent after native migration', async () => {
   await assert.rejects(stat(new URL('./actual-split-dedup.mjs', import.meta.url)), { code: 'ENOENT' });
 });
 const retiredOperations = ['splitIncidentRecovery', 'providerRideDedup', 'uberSplitDuplicate', 'uberCashReconstruction', 'mixedUberCashSplit', 'mixedUberCashComponent', 'mixedUberCashNoteAmendment', 'unbilledBundledSubscriptionRetirement'];
+const retiredHistoricalOperations = [
+  'historicalDuplicateExpenseRetirement', 'historicalSplitInstallmentReplacement',
+  'historicalCardTotalReplacement', 'installmentTotalRetirement',
+  'historicalPartialAccountMigration', 'partialHistoricalIncomeDedup',
+  'crossAccountRefundOverlap',
+];
 const unbilledCandidate = {
   unbilledBundledSubscriptionRetirement: true, currency: 'CLP',
   old: { id: 'historical-standalone', account: 'synthetic-account', payee: 'synthetic-merchant', category: 'subscription', date: '2025-12-10', amount: -400, cleared: true, notes: 'Standalone service' },
@@ -25,7 +31,7 @@ const unbilledCandidate = {
 // Only entry/composition copies run in the child. Relative imports retain their
 // original source identities; the SDK and credential/process/network boundary
 // is intercepted before imports. No production credential logic is rewritten.
-async function fixture(t, candidate, pendingLedger = null) {
+async function fixture(t, candidate, pendingLedger = null, historicalAudits = {}) {
   const root = await mkdtemp(join(await realpath(tmpdir()), 'actual-operational-retirement-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const daily = join(root, 'daily');
@@ -188,6 +194,7 @@ async function fixture(t, candidate, pendingLedger = null) {
       },
     };
   }
+  Object.assign(state, historicalAudits);
   const seeds = {
     'state.json': JSON.stringify(state),
     'candidate.json': JSON.stringify(candidate),
@@ -275,6 +282,17 @@ async function fixture(t, candidate, pendingLedger = null) {
       });
     },
   };
+}
+
+for (const operation of retiredHistoricalOperations) {
+  test(`retired historical ${operation} is rejected before state or SDK access`, async t => {
+    for (const command of ['plan', 'apply']) {
+      await t.test(command, async t => {
+        const f = await fixture(t, { [operation]: true, currency: 'CLP' });
+        await f.check(command, `Retired historical operation: ${operation}\n`);
+      });
+    }
+  });
 }
 
 for (const operation of retiredOperations) {
@@ -387,16 +405,28 @@ appendFileSync(process.env.RETIREMENT_EVENTS, 'api-import\\n');
 throw new Error('Offline retirement fixture forbids API access');
 `;
 
-test('H31 routing survives adjacent H32 retirement', async t => {
+test('retained CLI still reserves sources under pending historical income adjustment', async t => {
+  const source = 'bank:synthetic-income:33';
+  const historicalAudits = { partialHistoricalIncomeDedups: { old: { status: 'pending', candidate: {
+    oldTransaction: { id: 'historical-aggregate' }, components: [{ transaction: { id: 'historical-component', imported_id: source } }],
+  } } } };
+  const output = JSON.stringify({ action: 'review', reason: 'Source reserved by pending income adjustment' }, null, 2) + '\n';
+  for (const command of ['plan', 'apply']) {
+    await t.test(command, async t => {
+      const f = await fixture(t, { sourceId: source, currency: 'CLP' }, null, historicalAudits);
+      await f.check(command, '', output, 0);
+    });
+  }
+});
+
+test('retired H31 is rejected before validating historical currency', async t => {
   for (const command of ['plan', 'apply']) {
     await t.test(command, async t => {
       const f = await fixture(t, {
         historicalDuplicateExpenseRetirement: true,
         currency: 'NOT_A_BUDGET',
       });
-      await f.check(command,
-        'The expression evaluated to a falsy value:\n\n' +
-        '  assert(Object.hasOwn(BUDGETS,p.currency))\n\n');
+      await f.check(command, 'Retired historical operation: historicalDuplicateExpenseRetirement\n');
     });
   }
 });
