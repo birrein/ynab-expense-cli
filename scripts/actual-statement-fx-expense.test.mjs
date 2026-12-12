@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { classifyStatementFxExpense, migrateStatementFxExpense, migrationSourceConflict, hasPendingFxExpenseMigration } from './actual-statement-fx-expense.mjs';
+import { classifyStatementFxExpense, migrationSourceConflict, hasPendingFxExpenseMigration } from './actual-runtime/domain/statement-fx-expense-policy.ts';
+import { migrateStatementFxExpense } from './actual-runtime/application/statement-fx-expense-operations.ts';
 
 function fixture() {
  const old={id:'old-id',account:'clp-card',date:'2026-01-01',amount:-100000,payee:'clp-shop',category:'clp-cat',notes:'#tag\nPurchase\nhttps://mail.google.com/mail/u/0/#all/abc123\nhttps://mail.google.com/mail/u/0/#all/def456',imported_id:'gmail:abc123',is_parent:false,is_child:false,parent_id:null,transfer_id:null,schedule:null,reconciled:false,cleared:false,subtransactions:[]};
@@ -10,6 +11,20 @@ function fixture() {
  const usd={accounts:[{id:'usd-card',offbudget:false,closed:false}],transactions:[],balances:{'usd-card':0},payees:[{id:'usd-shop',name:'Shop'}],categories:[{id:'usd-cat',name:'Monthly subscriptions',hidden:false,is_income:false}],rules:[],schedules:[]};
  return {p,s:{clp,usd},ledger:{records:{abc123:structuredClone(rec),def456:structuredClone(rec)}},dashboards:{clp:[],usd:[]}};
 }
+test('rejects an invalid billed amount before accessing any migration port', async () => {
+  const {p}=fixture();
+  p.usd.amount=1;
+  const events=[];
+  const deps=new Proxy({}, { get(_target, key) {
+    events.push(key);
+    throw new Error(`Unexpected dependency: ${String(key)}`);
+  } });
+  for (const commit of [false,true]) {
+    await assert.rejects(migrateStatementFxExpense(p,commit,deps), {code:'ERR_ASSERTION',message:'Invalid billed amount'});
+    assert.deepEqual(events,[]);
+  }
+});
+
 test('plans an exact source-owned expense with separate billed currency',()=>{
  const {p,s,ledger,dashboards}=fixture();const out=classifyStatementFxExpense(p,s,ledger,dashboards);
  assert.equal(out.action,'migrate');assert.match(out.planHash,/^[a-f0-9]{64}$/);assert.equal(out.clpDelta,100000);assert.equal(out.usdDelta,-115);
