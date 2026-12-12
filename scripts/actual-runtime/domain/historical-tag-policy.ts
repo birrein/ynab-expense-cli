@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { BUDGETS } from '../../actual-daily-policy.mjs';
-import { noteTagTokens } from '../../actual-note-tags.mjs';
+import { noteTagTokens } from './note-tags.ts';
 
 export interface HistoricalTagCandidate extends Record<string, unknown> {
  transactionHistoricalTagAmendment: boolean;

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { prefixNoteTags } from './actual-note-tags.mjs';
+import { prefixNoteTags } from './actual-runtime/domain/note-tags.ts';
 import { nextWindows } from './actual-runtime/domain/daily-windows.ts';
 export { nextWindows };
 export function assertReviewedWindow(kind){assert(['daily','backfill'].includes(kind));}

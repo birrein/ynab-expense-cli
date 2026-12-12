@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 
 // URLs (including every fragment) and provenance lines are indivisible metadata.
-export function noteTagTokens(notes){
+export function noteTagTokens(notes: string){
  const prose=notes.replace(/https?:\/\/\S+|^[\t ]*(?:source|refundOf)\s*=.*$/gim,m=>' '.repeat(m.length));
  return [...prose.matchAll(/(?<![\p{L}\p{N}\p{M}_#-])#[\p{L}\p{N}\p{M}_-]+/gu)]
   .map(m=>{
@@ -13,7 +13,7 @@ export function noteTagTokens(notes){
   });
 }
 
-export function prefixNoteTags(notes){
+export function prefixNoteTags(notes: string){
  const tokens=noteTagTokens(notes);
  if(!tokens.length)return notes;
  const names=tokens.map(t=>t.tag.toLowerCase());

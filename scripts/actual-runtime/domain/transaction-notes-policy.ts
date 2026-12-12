@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import * as dailyPolicy from '../../actual-daily-policy.mjs';
-import { noteTagTokens, prefixNoteTags } from '../../actual-note-tags.mjs';
+import { noteTagTokens, prefixNoteTags } from './note-tags.ts';
 
 // Open envelopes preserve unrelated snapshot/ledger fields during exact readback.
 // Candidate keys remain allowlisted at runtime; optional operation fields are

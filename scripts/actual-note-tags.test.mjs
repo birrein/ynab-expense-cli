@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { noteTagTokens, prefixNoteTags } from './actual-note-tags.mjs';
+import { noteTagTokens, prefixNoteTags } from './actual-runtime/domain/note-tags.ts';
 
 for(const [notes,expected] of [
  ['Coffee #Trip\nhttps://mail.google.com/mail/u/0/#all/abc123','#Trip\nCoffee\nhttps://mail.google.com/mail/u/0/#all/abc123'],

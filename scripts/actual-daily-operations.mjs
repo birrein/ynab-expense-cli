@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { dailyRoot as root, readDailyState, dailyStateStore, dailyWriteLock } from './actual-runtime/adapters/daily-state-reader.ts';
 import { santiagoCalendarClock } from './actual-runtime/adapters/santiago-calendar-clock.ts';
-import { prefixNoteTags } from './actual-note-tags.mjs';
+import { prefixNoteTags } from './actual-runtime/domain/note-tags.ts';
 import { correctPostingDates } from './actual-runtime/adapters/transfer-posting-date-adapter.ts';
 import { correctTransferDate } from './actual-runtime/adapters/transfer-date-adapter.ts';
 import { correctIncomeDate } from './actual-runtime/adapters/historical-income-date-adapter.ts';
