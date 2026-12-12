@@ -72,6 +72,47 @@ async function setupIsolatedEnv() {
   return { root, pilotDir, dailyDir, serverFilesDir, userFilesDir, driveBackupDir, apiMockPath };
 }
 
+test('native entry and compatibility launcher preserve the synthetic default dry-run boundary', async () => {
+  const env = await setupIsolatedEnv();
+  try {
+    const snapshot = async () => Promise.all((await readdir(env.root, { recursive: true, withFileTypes: true }))
+      .map(async entry => {
+        const path = join(entry.parentPath, entry.name);
+        return [path, entry.isDirectory() ? null : await readFile(path)];
+      })).then(entries => entries.sort(([a], [b]) => a.localeCompare(b)));
+    const before = await snapshot();
+    const isolatedEnv = {
+      PATH: process.env.PATH,
+      HOME: env.root,
+      ACTUAL_PILOT_DIR: env.pilotDir,
+      ACTUAL_DAILY_DIR: env.dailyDir,
+      ACTUAL_DATA_DIR: join(env.pilotDir, 'data'),
+      ACTUAL_SERVER_FILES: env.serverFilesDir,
+      ACTUAL_USER_FILES: env.userFilesDir,
+      ACTUAL_BACKUP_DEST: env.driveBackupDir,
+    };
+    const args = ['--date', '2026-10-20'];
+    const native = spawnSync(process.execPath, [new URL('./actual-runtime/actual-backup.ts', import.meta.url).pathname, ...args], {
+      encoding: 'utf8', env: isolatedEnv, timeout: 5000,
+    });
+    const launcher = spawnSync(process.execPath, [scriptPath, ...args], { encoding: 'utf8', env: isolatedEnv, timeout: 5000 });
+
+    for (const child of [native, launcher]) {
+      assert.equal(child.error, undefined);
+      assert.equal(child.signal, null);
+      assert.equal(child.status, 0, child.stderr);
+      assert.equal(child.stderr, '');
+    }
+    assert.equal(launcher.stdout, native.stdout);
+    const output = JSON.parse(native.stdout);
+    assert.equal(output.mode, 'dry-run');
+    assert.equal(output.date, '2026-10-20');
+    assert.deepEqual(await snapshot(), before);
+  } finally {
+    await rm(env.root, { recursive: true, force: true });
+  }
+});
+
 test('dry-run reports exact ordered inventory without changing synthetic inputs', async () => {
   const e = await setupIsolatedEnv();
   try {

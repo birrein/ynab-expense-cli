@@ -175,8 +175,9 @@ El script `scripts/actual-backup.mjs` (ejecutado diariamente a las **08:30 AM** 
 El respaldo no elimina automáticamente copias locales o de Drive, snapshots ni clientes de otras ejecuciones. Solo limpia los clientes temporales que él mismo creó. Una retención futura requiere revisar las referencias de auditoría y verificar independientemente las copias remotas antes de eliminar evidencia. `--dry-run` muestra candidatos antiguos para revisión; no autoriza ni ejecuta su eliminación. La presencia de un manifiesto local no demuestra por sí sola que Drive haya recibido íntegramente los archivos ni que una restauración completa haya sido probada. Los respaldos anteriores a incorporar `data/.migrate` requieren obtener el registro correspondiente por separado antes de restaurar el servidor. Los presupuestos históricos excluidos requieren su propia copia de `.sqlite` y `.blob`.
 
 Comandos útiles:
-- Vista previa sin cambios: `node scripts/actual-backup.mjs --dry-run`
-- Ejecutar respaldo manual (idempotente por día; rechaza sobrescribir destinos existentes incluso con `--force`): `node scripts/actual-backup.mjs --commit`
+- Vista previa sin cambios: `node scripts/actual-runtime/actual-backup.ts --dry-run`
+- Ejecutar respaldo manual (idempotente por día; rechaza sobrescribir destinos existentes incluso con `--force`): `node scripts/actual-runtime/actual-backup.ts --commit`
+- El LaunchAgent sigue usando `scripts/actual-backup.mjs` a las 08:30. Ese lanzador delega en TypeScript sin cambiar los argumentos.
 - Ver estado del LaunchAgent: `launchctl print gui/$(id -u)/cl.birrein.actual-backup`
 
 Cómo restaurar:
