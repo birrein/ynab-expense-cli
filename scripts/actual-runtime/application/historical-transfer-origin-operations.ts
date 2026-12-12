@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { BUDGETS } from '../../actual-daily-policy.mjs';
+import { BUDGETS } from '../domain/daily-policy.ts';
 import { classifyTransferOrigin, transferOriginEqual as eq } from '../domain/historical-transfer-origin-policy.ts';
 import type { TransferOriginCandidate, TransferOriginSnapshot, TransferOriginLedger, TransferOriginAction } from '../domain/historical-transfer-origin-policy.ts';
 export { classifyTransferOrigin };

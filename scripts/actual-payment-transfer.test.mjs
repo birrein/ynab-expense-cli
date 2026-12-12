@@ -46,7 +46,7 @@ test('incoming transfer backs up, audits pending, converts once and verifies ret
 
 test('independent execution preserves receivers, live budget reads and complete-audit retry', async () => {
  const convert=convertHistoricalCreditTransfer;
- const {BUDGETS}=await import('./actual-daily-policy.mjs');
+ const {BUDGETS}=await import('./actual-runtime/domain/daily-policy.ts');
  const {p,s}=creditFixture();let live=structuredClone(s),ledger={sentinel:{notes:'keep'}},pending,reads=0,backups=0,writes=0,saves=0;
  const descriptor=Object.getOwnPropertyDescriptor(BUDGETS.CLP,'syncId');
  Object.defineProperty(BUDGETS.CLP,'syncId',{configurable:true,get(){return `sync-${++reads}`}});

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {AssertionError} from 'node:assert';
-import {BUDGETS} from './actual-daily-policy.mjs';
+import {BUDGETS} from './actual-runtime/domain/daily-policy.ts';
 import {classifyTransferDate} from './actual-runtime/domain/transfer-date-policy.ts';
 import {correctTransferDate} from './actual-runtime/adapters/transfer-date-adapter.ts';
 

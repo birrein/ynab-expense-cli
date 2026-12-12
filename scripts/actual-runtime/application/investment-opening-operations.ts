@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { BUDGETS as budgets } from '../../actual-daily-policy.mjs';
+import { BUDGETS as budgets } from '../domain/daily-policy.ts';
 import { classifyInvestmentOpening, eq } from '../domain/investment-opening-policy.ts';
 import type { OpeningCandidate, OpeningSnapshot, OpeningLedger, OpeningAction } from '../domain/investment-opening-policy.ts';
 export { classifyInvestmentOpening };

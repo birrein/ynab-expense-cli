@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {BUDGETS} from '../../actual-daily-policy.mjs';
+import {BUDGETS} from '../domain/daily-policy.ts';
 import {classifyAggregateDedup} from '../domain/aggregate-dedup-policy.ts';
 import type {AggregateDedupAction, AggregateDedupCandidate, AggregateDedupCashflow, AggregateDedupLedger, AggregateDedupSnapshot, AggregateDedupTransaction} from '../domain/aggregate-dedup-policy.ts';
 

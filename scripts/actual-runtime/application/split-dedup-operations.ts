@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {BUDGETS} from '../../actual-daily-policy.mjs';
+import {BUDGETS} from '../domain/daily-policy.ts';
 import {classifySplitDedup, eq} from '../domain/split-dedup-policy.ts';
 import type {SplitDedupAction, SplitDedupCandidate, SplitDedupLedger, SplitDedupSnapshot} from '../domain/split-dedup-policy.ts';
 

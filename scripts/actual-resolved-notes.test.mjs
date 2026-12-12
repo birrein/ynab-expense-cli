@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BUDGETS } from './actual-daily-policy.mjs';
+import { BUDGETS } from './actual-runtime/domain/daily-policy.ts';
 import { classifyResolvedNotes as classify, amendResolvedNotes as amend } from './actual-runtime/application/resolved-notes-operations.ts';
 const classifyResolvedNotes=(candidate,snapshot,ledger)=>classify(candidate,snapshot,ledger,BUDGETS);
 const amendResolvedNotes=(candidate,commit,ports)=>amend(candidate,commit,{...ports,BUDGETS});

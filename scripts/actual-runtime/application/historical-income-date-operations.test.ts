@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { BUDGETS } from '../../actual-daily-policy.mjs';
+import { BUDGETS } from '../domain/daily-policy.ts';
 import { classifyIncomeDate } from '../domain/historical-income-date-policy.ts';
 import { correctIncomeDate } from './historical-income-date-operations.ts';
 

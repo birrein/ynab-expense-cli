@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { candidateTransactionNotes } from './actual-daily-policy.mjs';
-import { candidateImportedId, candidateSourceNotes, validateRefund, validateCandidate, classifyCandidate, verifyTransaction, validateResolution, nextWindows, locateCreatedTransaction, applySimplePayeeCategoryRule, validateInstallmentPlan, classifyInstallmentPlan, installmentScheduleName, validateRemainingInstallmentPlan, classifyRemainingInstallmentPlan, validateRemainingInstallmentsPlan, classifyRemainingInstallmentsPlan, validateScheduleAmendment, classifyScheduleAmendment, validateScheduleNotesAmendment, classifyScheduleNotesAmendment } from './actual-daily-policy.mjs';
+import { candidateTransactionNotes } from './actual-runtime/domain/daily-policy.ts';
+import { candidateImportedId, candidateSourceNotes, validateRefund, validateCandidate, classifyCandidate, verifyTransaction, validateResolution, nextWindows, locateCreatedTransaction, applySimplePayeeCategoryRule, validateInstallmentPlan, classifyInstallmentPlan, installmentScheduleName, validateRemainingInstallmentPlan, classifyRemainingInstallmentPlan, validateRemainingInstallmentsPlan, classifyRemainingInstallmentsPlan, validateScheduleAmendment, classifyScheduleAmendment, validateScheduleNotesAmendment, classifyScheduleNotesAmendment } from './actual-runtime/domain/daily-policy.ts';
 const c = { currency:'CLP', account:'account-1', date:'2026-10-10', amount:-815000, sourceId:'gmail-1', sourceIds:['gmail-1'], payeeName:'Merchant', category:null, notes:'Bank charge at 17:15', evidence:'Confirmed bank charge', categoryReason:'Comercio no identificado' };
 test('future creation puts authorized hashtags first and preserves every source',()=>{
  const tagged={...c,notes:'Coffee #Trip\nUseful detail #café',sourceIds:['abc123','def456']};

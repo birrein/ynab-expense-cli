@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BUDGETS } from '../../actual-daily-policy.mjs';
+import { BUDGETS } from '../domain/daily-policy.ts';
 import { amendHistoricalCategory, classifyHistoricalCategory } from './historical-category-operations.ts';
 import type { HistoricalCategoryCandidate, HistoricalCategorySnapshot, HistoricalCategoryLedger } from '../domain/historical-category-policy.ts';
 import type { HistoricalCategoryPorts } from './historical-category-operations.ts';

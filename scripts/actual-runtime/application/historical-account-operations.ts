@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {BUDGETS as budgets} from '../../actual-daily-policy.mjs';
+import {BUDGETS as budgets} from '../domain/daily-policy.ts';
 import {classifySplitAccount,classifySimpleAccount,corrected,eq} from '../domain/historical-account-policy.ts';
 import type {AccountCandidate,AccountSnapshot,AccountLedger,AccountAction,AccountTransaction} from '../domain/historical-account-policy.ts';
 export {classifySplitAccount,classifySimpleAccount};

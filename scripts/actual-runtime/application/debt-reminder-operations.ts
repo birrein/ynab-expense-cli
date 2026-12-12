@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { BUDGETS } from '../../actual-daily-policy.mjs';
+import { BUDGETS } from '../domain/daily-policy.ts';
 import { classifyDebtReminders } from '../domain/debt-reminder-policy.ts';
 import type { DebtReminderCandidate, DebtReminderSnapshot, DebtReminderResult } from '../domain/debt-reminder-policy.ts';
 

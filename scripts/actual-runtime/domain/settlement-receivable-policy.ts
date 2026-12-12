@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {BUDGETS} from '../../actual-daily-policy.mjs';
+import {BUDGETS} from './daily-policy.ts';
 export interface SettlementCandidate extends Record<string,unknown> {
   settlementReceivableOpening:boolean;currency:string;name:string;date:string;bankDate:string;amount:number;
   sourceId:string;settlementFileId:string;bankStatementFileId:string;confirmationMessageId:string;

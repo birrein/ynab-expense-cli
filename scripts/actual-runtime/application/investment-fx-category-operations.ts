@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { BUDGETS } from '../../actual-daily-policy.mjs';
+import { BUDGETS } from '../domain/daily-policy.ts';
 import { classifyFxCategory, eq, key, groupMetadata } from '../domain/investment-fx-category-policy.ts';
 import type { FxCandidate, FxSnapshot, FxGroup, FxLedger, FxAction } from '../domain/investment-fx-category-policy.ts';
 export { classifyFxCategory };

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {BUDGETS} from '../../actual-daily-policy.mjs';
+import {BUDGETS} from '../domain/daily-policy.ts';
 import {classifyHistoricalProviderNote,corrected,equal} from '../domain/historical-provider-note-policy.ts';
 import type {HistoricalProviderNoteCandidate,HistoricalProviderNoteSnapshot,HistoricalProviderNoteLedger,HistoricalProviderNoteAction} from '../domain/historical-provider-note-policy.ts';
 export {classifyHistoricalProviderNote};

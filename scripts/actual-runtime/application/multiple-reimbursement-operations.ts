@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {BUDGETS} from '../../actual-daily-policy.mjs';
+import {BUDGETS} from '../domain/daily-policy.ts';
 import {classifyMultipleReimbursement, changed, depositNotes, verifyDeposit, eq} from '../domain/multiple-reimbursement-policy.ts';
 import type {Action, Candidate, Ports} from '../domain/multiple-reimbursement-policy.ts';
 export {classifyMultipleReimbursement};

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { BUDGETS } from '../../actual-daily-policy.mjs';
+import { BUDGETS } from './daily-policy.ts';
 
 export interface MarketplaceSaleTransferCandidate extends Record<string, unknown> {
   marketplaceSaleTransfer: boolean; currency: string; oldTransaction: MarketplaceSaleTransferTransaction;

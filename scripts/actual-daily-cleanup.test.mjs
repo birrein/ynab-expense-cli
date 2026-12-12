@@ -31,7 +31,7 @@ for (const failure of ['', 'init', 'download', 'query', 'shutdown']) {
    `);
    const original = await readFile(new URL('./actual-daily-operations.mjs', import.meta.url), 'utf8');
    const source = original
-    .replace("'./actual-daily-policy.mjs'", JSON.stringify(new URL('./actual-daily-policy.mjs', import.meta.url).href))
+    .replace("'./actual-runtime/domain/daily-policy.ts'", JSON.stringify(new URL('./actual-runtime/domain/daily-policy.ts', import.meta.url).href))
     .replaceAll("'./actual-runtime/adapters/daily-state-reader.ts'", JSON.stringify(new URL('./actual-runtime/adapters/daily-state-reader.ts', import.meta.url).href))
     .replaceAll("'./actual-runtime/adapters/santiago-calendar-clock.ts'", JSON.stringify(new URL('./actual-runtime/adapters/santiago-calendar-clock.ts', import.meta.url).href))
     .replaceAll("'./actual-runtime/adapters/transfer-posting-date-adapter.ts'", JSON.stringify(new URL('./actual-runtime/adapters/transfer-posting-date-adapter.ts', import.meta.url).href))

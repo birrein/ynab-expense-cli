@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {BUDGETS} from '../../actual-daily-policy.mjs';
+import {BUDGETS} from './daily-policy.ts';
 
 export interface AggregateReplacementComponent extends Record<string, unknown> { amount: number; sourceId: string; receiptId: string }
 export type AggregateReplacementPair = [string, string];

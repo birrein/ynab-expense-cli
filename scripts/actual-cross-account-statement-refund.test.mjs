@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {classifyCrossAccountStatementRefund as classifyPolicy} from './actual-runtime/domain/cross-account-statement-refund-policy.ts';
 import {registerCrossAccountStatementRefund as registerOperation} from './actual-runtime/application/cross-account-statement-refund-operations.ts';
 import {createCrossAccountStatementRefundAdapter} from './actual-runtime/adapters/cross-account-statement-refund-adapter.ts';
-import {BUDGETS} from './actual-daily-policy.mjs';
+import {BUDGETS} from './actual-runtime/domain/daily-policy.ts';
 const classifyCrossAccountStatementRefund=(p,s,l)=>classifyPolicy(p,s,l,BUDGETS);
 const registerCrossAccountStatementRefund=(p,commit,d)=>registerOperation(p,commit,createCrossAccountStatementRefundAdapter({...d,BUDGETS}));
 

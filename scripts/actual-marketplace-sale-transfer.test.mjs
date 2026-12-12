@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BUDGETS } from './actual-daily-policy.mjs';
+import { BUDGETS } from './actual-runtime/domain/daily-policy.ts';
 import {classifyCashflow} from './actual-runtime/domain/cashflow-policy.ts';
 import {classifyMarketplaceSaleTransfer, reconcileMarketplaceSaleTransfer} from './actual-runtime/application/marketplace-sale-transfer-operations.ts';
 

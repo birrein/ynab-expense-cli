@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os';
 import {join,relative} from 'node:path';
 import {spawnSync} from 'node:child_process';
 import * as actual from './actual-runtime/node_modules/@actual-app/api/dist/index.js';
-import {BUDGETS} from './actual-daily-policy.mjs';
+import {BUDGETS} from './actual-runtime/domain/daily-policy.ts';
 import {reconstructMarketplaceHeldRefund} from './actual-runtime/application/marketplace-held-refund-operations.ts';
 import {createMarketplaceHeldRefundAdapter} from './actual-runtime/adapters/marketplace-held-refund-adapter.ts';
 

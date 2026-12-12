@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { BUDGETS } from '../../actual-daily-policy.mjs';
+import { BUDGETS } from './daily-policy.ts';
 import { validateImportedAuthorization, validateSubscriptionEvidence } from './historical-amount-evidence-policy.ts';
 import { validateStatementSeries } from './historical-amount-statement-series-policy.ts';
 import { assertAuditedLineage } from './shared-installment-lineage-policy.ts';

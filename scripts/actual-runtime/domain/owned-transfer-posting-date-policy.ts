@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { BUDGETS } from '../../actual-daily-policy.mjs';
+import { BUDGETS } from './daily-policy.ts';
 
 export interface OwnedPostingDateTransaction {
   id: string;

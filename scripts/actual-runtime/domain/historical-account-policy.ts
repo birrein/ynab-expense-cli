@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {BUDGETS as budgets} from '../../actual-daily-policy.mjs';
+import {BUDGETS as budgets} from './daily-policy.ts';
 const BUDGETS: Record<string,{syncId:string;name:string}>=budgets;
 export interface AccountTransaction extends Record<string,unknown> {
  id:string;account:string;date:string;amount:number;payee?:string|null;

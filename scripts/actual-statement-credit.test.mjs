@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BUDGETS } from './actual-daily-policy.mjs';
+import { BUDGETS } from './actual-runtime/domain/daily-policy.ts';
 import { classifyStatementCredit, pendingStatementCreditConflict, reservedStatementCreditConflict } from './actual-runtime/domain/statement-credit-policy.ts';
 import { registerStatementCredit, resolveStatementCredit } from './actual-runtime/application/statement-credit-operations.ts';
 

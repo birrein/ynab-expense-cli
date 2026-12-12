@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { BUDGETS } from '../../actual-daily-policy.mjs';
+import { BUDGETS } from '../domain/daily-policy.ts';
 import { classifyHistoricalCreditTransfer } from '../domain/historical-credit-transfer-policy.ts';
 
 export type HistoricalCreditTransferCandidate = Parameters<typeof classifyHistoricalCreditTransfer>[0] & {

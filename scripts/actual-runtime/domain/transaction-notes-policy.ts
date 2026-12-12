@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import * as dailyPolicy from '../../actual-daily-policy.mjs';
+import * as dailyPolicy from './daily-policy.ts';
 import { noteTagTokens, prefixNoteTags } from './note-tags.ts';
 
 // Open envelopes preserve unrelated snapshot/ledger fields during exact readback.

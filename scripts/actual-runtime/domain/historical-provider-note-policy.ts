@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {BUDGETS} from '../../actual-daily-policy.mjs';
+import {BUDGETS} from './daily-policy.ts';
 
 export interface HistoricalProviderNoteTransaction extends Record<string, unknown> {
  id: string; account: string; notes: string; amount: number;

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import type { DailyStateStore, ExclusiveLock } from './begin-run.ts';
-import { assertReviewedWindow } from '../../actual-daily-policy.mjs';
+import { assertReviewedWindow } from '../domain/daily-policy.ts';
 
 interface DailyWindow {
   to: string;

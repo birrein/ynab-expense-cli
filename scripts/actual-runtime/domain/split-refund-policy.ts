@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {BUDGETS} from '../../actual-daily-policy.mjs';
+import {BUDGETS} from './daily-policy.ts';
 
 export interface SplitRefundTransaction extends Record<string, unknown> {
  id: string; account: string; date: string; amount: number; notes?: string; payee?: string | null;

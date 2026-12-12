@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {BUDGETS} from '../../actual-daily-policy.mjs';
+import {BUDGETS} from './daily-policy.ts';
 export interface Transaction {
   id: string; account: string; date: string; amount: number; notes: string;
   category?: string | null; imported_id?: string; payee?: string;

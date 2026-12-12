@@ -1,6 +1,6 @@
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
-import type { DailyState } from '../../actual-daily-policy.mjs';
+import type { DailyState } from '../domain/daily-policy.ts';
 import type { StateReader } from '../application/get-status.ts';
 import type { DailyStateStore, ExclusiveLock } from '../application/begin-run.ts';
 import type { JsonFileReader } from '../application/finish-run.ts';

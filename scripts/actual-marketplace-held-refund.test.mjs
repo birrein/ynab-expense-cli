@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createMarketplaceHeldRefundPolicy} from './actual-runtime/domain/marketplace-held-refund-policy.ts';
-import {BUDGETS} from './actual-daily-policy.mjs';
+import {BUDGETS} from './actual-runtime/domain/daily-policy.ts';
 import {reconstructMarketplaceHeldRefund} from './actual-runtime/application/marketplace-held-refund-operations.ts';
 import {createMarketplaceHeldRefundAdapter} from './actual-runtime/adapters/marketplace-held-refund-adapter.ts';
 

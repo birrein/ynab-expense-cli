@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { BUDGETS } from '../../actual-daily-policy.mjs';
+import { BUDGETS } from './daily-policy.ts';
 import { classifyPostingDates } from './transfer-posting-date-policy.ts';
 import type { PostingDateCandidate } from './transfer-posting-date-policy.ts';
 

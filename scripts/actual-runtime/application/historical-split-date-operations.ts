@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {BUDGETS} from '../../actual-daily-policy.mjs';
+import {BUDGETS} from '../domain/daily-policy.ts';
 import {classifySplitDate,corrected,eq} from '../domain/historical-split-date-policy.ts';
 import type {SplitDateCandidate,SplitDateSnapshot,SplitDateLedger,SplitDateAction} from '../domain/historical-split-date-policy.ts';
 export {classifySplitDate};

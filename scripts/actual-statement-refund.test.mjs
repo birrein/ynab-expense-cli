@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {BUDGETS} from './actual-daily-policy.mjs';
+import {BUDGETS} from './actual-runtime/domain/daily-policy.ts';
 import {classifyStatementRefund} from './actual-runtime/domain/statement-refund-policy.ts';
 import {registerStatementRefund} from './actual-runtime/application/statement-refund-operations.ts';
 

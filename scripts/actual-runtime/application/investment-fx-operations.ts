@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { BUDGETS } from '../../actual-daily-policy.mjs';
+import { BUDGETS } from '../domain/daily-policy.ts';
 import { classifyInvestmentFx, eq, notes, verifyNew, type InvestmentFxCandidate, type InvestmentFxCurrency,
   type InvestmentFxIds, type InvestmentFxLedger, type InvestmentFxSnapshot, type InvestmentFxSnapshots } from '../domain/investment-fx-policy.ts';
 export { classifyInvestmentFx } from '../domain/investment-fx-policy.ts';

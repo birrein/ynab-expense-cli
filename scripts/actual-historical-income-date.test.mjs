@@ -1,6 +1,6 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {createHash} from 'node:crypto';
 import {correctIncomeDate} from './actual-runtime/adapters/historical-income-date-adapter.ts';
-import {classifyIncomeDate} from './actual-runtime/domain/historical-income-date-policy.ts';import {BUDGETS} from './actual-daily-policy.mjs';
+import {classifyIncomeDate} from './actual-runtime/domain/historical-income-date-policy.ts';import {BUDGETS} from './actual-runtime/domain/daily-policy.ts';
 import {mkdtempSync,writeFileSync,rmSync,existsSync,readFileSync,readdirSync,mkdirSync,realpathSync} from 'node:fs';import {tmpdir} from 'node:os';import {join} from 'node:path';import {spawnSync} from 'node:child_process';import {fileURLToPath,pathToFileURL} from 'node:url';
 const t={id:'income',account:'checking',date:'2024-08-30',amount:919900,payee:'dsac',category:'subscriptions',notes:'Github Copilot',cleared:false,transfer_id:null,imported_id:null};
 const c={historicalIncomeStatementDate:true,currency:'CLP',oldTransaction:t,newDate:'2024-09-02',oldStatementId:'old-statement',newStatementId:'new-statement',expectedPayeeName:'DSAC',statementCounterparty:'DSAC CHILE SPA',evidence:'Both statements and the historical payer uniquely identify the same credit and bank posting date.'};

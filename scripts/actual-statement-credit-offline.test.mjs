@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as actual from './actual-runtime/node_modules/@actual-app/api/dist/index.js';
-import { BUDGETS } from './actual-daily-policy.mjs';
+import { BUDGETS } from './actual-runtime/domain/daily-policy.ts';
 import { registerStatementCredit, resolveStatementCredit } from './actual-runtime/application/statement-credit-operations.ts';
 
 test('official API verifies a pending statement credit and exact-source dashboard filter offline', async () => {

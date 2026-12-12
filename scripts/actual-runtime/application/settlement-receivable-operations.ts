@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {BUDGETS as budgets} from '../../actual-daily-policy.mjs';
+import {BUDGETS as budgets} from '../domain/daily-policy.ts';
 import {classifySettlementReceivable,eq} from '../domain/settlement-receivable-policy.ts';
 import type {SettlementCandidate,SettlementSnapshot,SettlementLedger,SettlementAction} from '../domain/settlement-receivable-policy.ts';
 export {classifySettlementReceivable};

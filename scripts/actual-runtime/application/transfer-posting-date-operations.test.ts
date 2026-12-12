@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {correctPostingDates} from './transfer-posting-date-operations.ts';
 import {verifyTransferPostingDateAfter} from '../domain/owned-transfer-posting-date-policy.ts';
-import {BUDGETS} from '../../actual-daily-policy.mjs';
+import {BUDGETS} from '../domain/daily-policy.ts';
 
 const copy=<T,>(value:T):T=>structuredClone(value);
 const origin={id:'origin',account:'checking',date:'2024-12-02',amount:-150000000,payee:'to-card',transfer_id:'destination',notes:null};

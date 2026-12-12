@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { BUDGETS } from '../../actual-daily-policy.mjs';
+import { BUDGETS } from '../domain/daily-policy.ts';
 import { classifyIncomeDate } from '../domain/historical-income-date-policy.ts';
 
 type Candidate = Parameters<typeof classifyIncomeDate>[0] & { currency: keyof typeof BUDGETS };

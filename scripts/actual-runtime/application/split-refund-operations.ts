@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {BUDGETS} from '../../actual-daily-policy.mjs';
+import {BUDGETS} from '../domain/daily-policy.ts';
 import {classifySplitRefund,eq,expectedParent,refundNotes,verifyRefund} from '../domain/split-refund-policy.ts';
 import type {SplitRefundCandidate,SplitRefundSnapshot,SplitRefundLedger,SplitRefundAction,SplitRefundTransaction,SplitRefundParent} from '../domain/split-refund-policy.ts';
 export {classifySplitRefund};

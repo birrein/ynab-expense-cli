@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { nextWindows } from '../domain/daily-windows.ts';
-import type { DailyState, DailyWindows } from '../../actual-daily-policy.mjs';
+import type { DailyState, DailyWindows } from '../domain/daily-policy.ts';
 
 export interface DailyStateStore {
   read(): Promise<DailyState>;

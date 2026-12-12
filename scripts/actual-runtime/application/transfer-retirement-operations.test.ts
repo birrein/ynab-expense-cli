@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { BUDGETS } from '../../actual-daily-policy.mjs';
+import { BUDGETS } from '../domain/daily-policy.ts';
 import { retireHistoricalTransfer } from '../adapters/transfer-retirement-adapter.ts';
 
 const candidate = {

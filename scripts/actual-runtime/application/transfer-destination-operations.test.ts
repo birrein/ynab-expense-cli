@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { AssertionError } from 'node:assert';
 import test from 'node:test';
-import { BUDGETS } from '../../actual-daily-policy.mjs';
+import { BUDGETS } from '../domain/daily-policy.ts';
 import { correctTransferDestination } from '../adapters/transfer-destination-adapter.ts';
 import type { TransferDestinationCandidate, TransferDestinationSnapshot } from '../domain/transfer-destination-policy.ts';
 

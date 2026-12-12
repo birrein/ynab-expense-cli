@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {BUDGETS as budgetTable} from '../../actual-daily-policy.mjs';
+import {BUDGETS as budgetTable} from '../domain/daily-policy.ts';
 import {
   classifyCrossAccountGmailDedup, equal, hasPendingGmailDedup,
   verifyCompletedGmailDedup,

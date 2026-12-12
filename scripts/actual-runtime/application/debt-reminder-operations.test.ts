@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createDebtReminders } from './debt-reminder-operations.ts';
-import { BUDGETS } from '../../actual-daily-policy.mjs';
+import { BUDGETS } from '../domain/daily-policy.ts';
 import type { DebtReminderCandidate, DebtReminderSnapshot } from '../domain/debt-reminder-policy.ts';
 
 type Snapshot = DebtReminderSnapshot & {

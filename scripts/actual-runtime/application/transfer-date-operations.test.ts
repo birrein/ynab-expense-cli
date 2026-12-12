@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { BUDGETS } from '../../actual-daily-policy.mjs';
+import { BUDGETS } from '../domain/daily-policy.ts';
 import { correctTransferDate } from '../adapters/transfer-date-adapter.ts';
 import type { TransferDateCandidate } from '../domain/transfer-date-policy.ts';
 

@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import { BUDGETS } from './actual-daily-policy.mjs';
+import { BUDGETS } from './actual-runtime/domain/daily-policy.ts';
 import {classifyCrossAccountGmailDedup,retireCrossAccountGmailDedup,hasPendingGmailDedup,gmailDedupSourceConflict} from './actual-runtime/application/cross-account-gmail-dedup-operations.ts';
 
 const old={id:'old-id',account:'credit',date:'2026-10-03',amount:-33600000,payee:'old-payee',category:'rent',notes:'payment\nhttps://mail.google.com/mail/u/0/#all/abc12345\nhttps://mail.google.com/mail/u/0/#all/def12345',imported_id:'gmail:abc12345',cleared:false,reconciled:false,is_parent:false,is_child:false,parent_id:null,transfer_id:null,schedule:null,subtransactions:[]};

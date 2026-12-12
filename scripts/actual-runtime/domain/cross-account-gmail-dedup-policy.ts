@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {BUDGETS} from '../../actual-daily-policy.mjs';
+import {BUDGETS} from './daily-policy.ts';
 
 export interface GmailDedupTransaction extends Record<string, any> {id:string; account:string; date:string; amount:number; payee:string; category:string; notes?:string|null; imported_id?:string|null}
 export interface GmailDedupCandidate extends Record<string, any> {crossAccountGmailDedup:true; currency:string; oldTransaction:GmailDedupTransaction; retainedTransaction:GmailDedupTransaction; sourceIds:string[]; oldRecords:Record<string, any>; retainedSourceId:string; retainedRecord:Record<string, any>; statementFileId:string; evidence:string}

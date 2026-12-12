@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {BUDGETS as budgets} from '../../actual-daily-policy.mjs';
+import {BUDGETS as budgets} from '../domain/daily-policy.ts';
 import {classifyCreditLineAccount} from '../domain/credit-line-account-policy.ts';
 import type {CreditLineCandidate,CreditLineSnapshot,CreditLineLedger,CreditLineAction} from '../domain/credit-line-account-policy.ts';
 export {classifyCreditLineAccount};

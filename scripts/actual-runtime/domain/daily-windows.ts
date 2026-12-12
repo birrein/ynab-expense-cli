@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import type { DailyState, DailyWindows } from '../../actual-daily-policy.mjs';
+import type { DailyState, DailyWindows } from './daily-policy.ts';
 
 function dateOK(date: string): boolean {
   return typeof date === 'string'

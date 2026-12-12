@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { BUDGETS } from '../../actual-daily-policy.mjs';
+import { BUDGETS } from '../domain/daily-policy.ts';
 import { classifyPaymentTransfer, equalPaymentTransfer as eq, pair, type PaymentTransferCandidate, type PaymentTransferLedger, type PaymentTransferResult, type PaymentTransferSnapshot } from '../domain/payment-transfer-policy.ts';
 
 export interface PaymentTransferApi {

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { validateCandidate } from './actual-daily-policy.mjs';
+import { validateCandidate } from './actual-runtime/domain/daily-policy.ts';
 
 const dailyEntry = fileURLToPath(new URL('./actual-runtime/actual-daily.ts', import.meta.url));
 const recoveryCandidate = {

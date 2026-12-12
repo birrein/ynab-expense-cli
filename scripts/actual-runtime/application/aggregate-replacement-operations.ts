@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {BUDGETS} from '../../actual-daily-policy.mjs';
+import {BUDGETS} from '../domain/daily-policy.ts';
 import {classifyAggregateReplacement} from '../domain/aggregate-replacement-policy.ts';
 import type {AggregateReplacementCandidate,AggregateReplacementLedger,AggregateReplacementSnapshot,AggregateReplacementAction,AggregateReplacementTransaction,AggregateReplacementComponent,AggregateReplacementPair,AggregateReplacementCashflow,AggregateReplacementAudit} from '../domain/aggregate-replacement-policy.ts';
 

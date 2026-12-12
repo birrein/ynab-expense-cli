@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { BUDGETS } from '../actual-daily-policy.mjs';
+import { BUDGETS } from './domain/daily-policy.ts';
 import { createBackupInventory } from './adapters/backup-inventory-adapter.ts';
 import { createBackupManifest } from './adapters/backup-manifest-adapter.ts';
 import { createBackupIO } from './adapters/backup-io-adapter.ts';

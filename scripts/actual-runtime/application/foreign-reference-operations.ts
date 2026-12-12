@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {BUDGETS as budgets} from '../../actual-daily-policy.mjs';
+import {BUDGETS as budgets} from '../domain/daily-policy.ts';
 import {classifyForeignReference,corrected,eq} from '../domain/foreign-reference-policy.ts';
 import type {ForeignReferenceCandidate,ForeignReferenceSnapshot,ForeignReferenceLedger,ForeignReferenceAction} from '../domain/foreign-reference-policy.ts';
 export {classifyForeignReference};
