@@ -246,3 +246,32 @@ test('adopt-budgets without --commit preserves streams, state bytes, and release
  assert.equal(await readFile(join(fixture.root,'state.json'),'utf8'),stateBytes);
  assert.deepEqual(await readdir(fixture.root),['state.json']);
 });
+
+
+test('finish-run rolls back a valid window when a later reviewed window is invalid', async t => {
+  const fixture = await compatibilityFixture(t);
+  const statePath = join(fixture.root, 'state.json');
+  const reportPath = join(fixture.root, 'report.json');
+  const state = JSON.stringify({
+    dailyThrough: '2024-02-28',
+    backfillThrough: '2024-02-20',
+    activeRun: {
+      id: 'lease-id',
+      windows: { daily: { from: '2024-02-29', to: '2024-02-29' }, backfill: null },
+    },
+    records: { retained: true },
+    runs: [],
+  });
+  const report = JSON.stringify({ reviewed: ['daily', 42], completeSearch: true });
+  await mkdir(fixture.root, { recursive: true });
+  await writeFile(statePath, state);
+  await writeFile(reportPath, report);
+  const result = fixture.run('finish-run', '--run-id', 'lease-id', '--file', reportPath);
+  assert.equal(result.status, 1);
+  assert.equal(result.stdout, '');
+  assert.equal(result.stderr,
+    "The expression evaluated to a falsy value:\n\n  assert(['daily','backfill'].includes(kind))\n\n");
+  assert.equal(await readFile(statePath, 'utf8'), state);
+  assert.equal(await readFile(reportPath, 'utf8'), report);
+  assert.deepEqual((await readdir(fixture.root)).sort(), ['report.json', 'state.json']);
+});
