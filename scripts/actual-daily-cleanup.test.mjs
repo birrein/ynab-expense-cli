@@ -29,26 +29,27 @@ for (const failure of ['', 'init', 'download', 'query', 'shutdown']) {
     export async function getSchedules() { return []; }
     export async function shutdown() { if(failure==='shutdown') throw Error('shutdown failed'); await writeFile(dir+'/closed','yes'); }
    `);
-   const original = await readFile(new URL('./actual-daily-operations.mjs', import.meta.url), 'utf8');
+   const original = await readFile(new URL('./actual-runtime/daily-operations.ts', import.meta.url), 'utf8');
    const source = original
-    .replace("'./actual-runtime/domain/daily-policy.ts'", JSON.stringify(new URL('./actual-runtime/domain/daily-policy.ts', import.meta.url).href))
-    .replaceAll("'./actual-runtime/adapters/daily-state-reader.ts'", JSON.stringify(new URL('./actual-runtime/adapters/daily-state-reader.ts', import.meta.url).href))
-    .replaceAll("'./actual-runtime/adapters/santiago-calendar-clock.ts'", JSON.stringify(new URL('./actual-runtime/adapters/santiago-calendar-clock.ts', import.meta.url).href))
-    .replaceAll("'./actual-runtime/adapters/transfer-posting-date-adapter.ts'", JSON.stringify(new URL('./actual-runtime/adapters/transfer-posting-date-adapter.ts', import.meta.url).href))
-    .replaceAll("'./actual-runtime/adapters/transfer-date-adapter.ts'", JSON.stringify(new URL('./actual-runtime/adapters/transfer-date-adapter.ts', import.meta.url).href))
-    .replaceAll("'./actual-runtime/adapters/historical-income-date-adapter.ts'", JSON.stringify(new URL('./actual-runtime/adapters/historical-income-date-adapter.ts', import.meta.url).href))
-    .replaceAll("'./actual-runtime/adapters/historical-credit-transfer-adapter.ts'", JSON.stringify(new URL('./actual-runtime/adapters/historical-credit-transfer-adapter.ts', import.meta.url).href))
-     .replaceAll("'./actual-runtime/adapters/historical-amount-adapter.ts'", JSON.stringify(new URL('./actual-runtime/adapters/historical-amount-adapter.ts', import.meta.url).href))
-    .replace("'./actual-runtime/application/transaction-notes-operations.ts'", JSON.stringify(new URL('./actual-runtime/application/transaction-notes-operations.ts', import.meta.url).href))
-    .replace("'./actual-runtime/domain/note-tags.ts'", JSON.stringify(new URL('./actual-runtime/domain/note-tags.ts', import.meta.url).href))
-    .replace("'./actual-runtime/application/historical-tag-operations.ts'", JSON.stringify(new URL('./actual-runtime/application/historical-tag-operations.ts', import.meta.url).href))
-    .replaceAll("'./actual-runtime/domain/statement-credit-policy.ts'", JSON.stringify(new URL('./actual-runtime/domain/statement-credit-policy.ts', import.meta.url).href))
-    .replaceAll("'./actual-runtime/domain/retired-uber-source-guards.ts'", JSON.stringify(new URL('./actual-runtime/domain/retired-uber-source-guards.ts', import.meta.url).href))
-    .replace("'./actual-runtime/application/daily-snapshot.ts'", JSON.stringify(new URL('./actual-runtime/application/daily-snapshot.ts', import.meta.url).href))
-    .replace("'./actual-runtime/application/daily-administrative-operations.ts'", JSON.stringify(new URL('./actual-runtime/application/daily-administrative-operations.ts', import.meta.url).href))
-    .replace("'./actual-runtime/application/daily-removal-operations.ts'", JSON.stringify(new URL('./actual-runtime/application/daily-removal-operations.ts', import.meta.url).href))
-    .replace("'./actual-runtime/application/daily-installment-schedules.ts'", JSON.stringify(new URL('./actual-runtime/application/daily-installment-schedules.ts', import.meta.url).href))
-    .replace("'./actual-runtime/application/daily-expense-operations.ts'", JSON.stringify(new URL('./actual-runtime/application/daily-expense-operations.ts', import.meta.url).href))
+    .replace("'./domain/daily-policy.ts'", JSON.stringify(new URL('./actual-runtime/domain/daily-policy.ts', import.meta.url).href))
+    .replaceAll("'./adapters/daily-state-reader.ts'", JSON.stringify(new URL('./actual-runtime/adapters/daily-state-reader.ts', import.meta.url).href))
+    .replaceAll("'./adapters/santiago-calendar-clock.ts'", JSON.stringify(new URL('./actual-runtime/adapters/santiago-calendar-clock.ts', import.meta.url).href))
+    .replaceAll("'./adapters/transfer-posting-date-adapter.ts'", JSON.stringify(new URL('./actual-runtime/adapters/transfer-posting-date-adapter.ts', import.meta.url).href))
+    .replaceAll("'./adapters/transfer-date-adapter.ts'", JSON.stringify(new URL('./actual-runtime/adapters/transfer-date-adapter.ts', import.meta.url).href))
+    .replaceAll("'./adapters/historical-income-date-adapter.ts'", JSON.stringify(new URL('./actual-runtime/adapters/historical-income-date-adapter.ts', import.meta.url).href))
+    .replaceAll("'./adapters/historical-credit-transfer-adapter.ts'", JSON.stringify(new URL('./actual-runtime/adapters/historical-credit-transfer-adapter.ts', import.meta.url).href))
+     .replaceAll("'./adapters/historical-amount-adapter.ts'", JSON.stringify(new URL('./actual-runtime/adapters/historical-amount-adapter.ts', import.meta.url).href))
+    .replace("'./application/transaction-notes-operations.ts'", JSON.stringify(new URL('./actual-runtime/application/transaction-notes-operations.ts', import.meta.url).href))
+    .replace("'./domain/note-tags.ts'", JSON.stringify(new URL('./actual-runtime/domain/note-tags.ts', import.meta.url).href))
+    .replace("'./application/historical-tag-operations.ts'", JSON.stringify(new URL('./actual-runtime/application/historical-tag-operations.ts', import.meta.url).href))
+    .replaceAll("'./domain/statement-credit-policy.ts'", JSON.stringify(new URL('./actual-runtime/domain/statement-credit-policy.ts', import.meta.url).href))
+    .replaceAll("'./domain/retired-uber-source-guards.ts'", JSON.stringify(new URL('./actual-runtime/domain/retired-uber-source-guards.ts', import.meta.url).href))
+    .replace("'./application/daily-snapshot.ts'", JSON.stringify(new URL('./actual-runtime/application/daily-snapshot.ts', import.meta.url).href))
+    .replace("'./application/daily-administrative-operations.ts'", JSON.stringify(new URL('./actual-runtime/application/daily-administrative-operations.ts', import.meta.url).href))
+    .replace("'./application/daily-removal-operations.ts'", JSON.stringify(new URL('./actual-runtime/application/daily-removal-operations.ts', import.meta.url).href))
+    .replace("'./application/daily-installment-schedules.ts'", JSON.stringify(new URL('./actual-runtime/application/daily-installment-schedules.ts', import.meta.url).href))
+    .replace("'./application/daily-expense-operations.ts'", JSON.stringify(new URL('./actual-runtime/application/daily-expense-operations.ts', import.meta.url).href))
+    .replace("'./application/daily-financial-dispatcher.ts'", JSON.stringify(new URL('./actual-runtime/application/daily-financial-dispatcher.ts', import.meta.url).href))
     .replace(/const apiPath=.*?;/, `const apiPath=${JSON.stringify(api)};`)
     .replace(/const token=execFileSync[^\n]+/, "const token='isolated-test';");
    const cliDir = join(root, 'cli');
@@ -59,7 +60,7 @@ for (const failure of ['', 'init', 'download', 'query', 'shutdown']) {
     .replaceAll("'./adapters/daily-state-reader.ts'", JSON.stringify(new URL('./actual-runtime/adapters/daily-state-reader.ts', import.meta.url).href))
     .replaceAll("'./adapters/santiago-calendar-clock.ts'", JSON.stringify(new URL('./actual-runtime/adapters/santiago-calendar-clock.ts', import.meta.url).href));
    await writeFile(join(runtimeDir, 'package.json'), await readFile(new URL('./actual-runtime/package.json', import.meta.url)));
-   await writeFile(join(cliDir, 'actual-daily-operations.mjs'), source);
+   await writeFile(join(runtimeDir, 'daily-operations.ts'), source);
    await writeFile(join(runtimeDir, 'actual-daily.ts'), entry);
    await writeFile(join(runtimeDir, 'actual-daily-dispatcher.ts'), await readFile(new URL('./actual-runtime/actual-daily-dispatcher.ts', import.meta.url)));
    const result = spawnSync(process.execPath, [join(runtimeDir, 'actual-daily.ts'), 'snapshot', '--currency', 'CLP'], {encoding:'utf8',env:{...process.env,ACTUAL_DAILY_DIR:root}});

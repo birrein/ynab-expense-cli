@@ -7,7 +7,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
 
 const entryURL = new URL('./actual-runtime/actual-daily.ts', import.meta.url);
-const operationsURL = new URL('./actual-daily-operations.mjs', import.meta.url);
+const operationsURL = new URL('./actual-runtime/daily-operations.ts', import.meta.url);
 
 test('H29 legacy module is absent after native migration', async () => {
   await assert.rejects(stat(new URL('./actual-split-dedup.mjs', import.meta.url)), { code: 'ENOENT' });
@@ -50,7 +50,7 @@ async function fixture(t, candidate, pendingLedger = null, historicalAudits = {}
   const daily = join(root, 'daily');
   const copyScripts = join(root, 'scripts');
   const copyEntry = join(copyScripts, 'actual-runtime', 'actual-daily.ts');
-  const copyOperations = join(copyScripts, 'actual-daily-operations.mjs');
+  const copyOperations = join(dirname(copyEntry), 'daily-operations.ts');
   const events = join(root, 'events.log');
   const preload = join(root, 'preload.mjs');
   const sdk = join(root, 'sdk.mjs');
@@ -253,6 +253,7 @@ async function fixture(t, candidate, pendingLedger = null, historicalAudits = {}
   }
   await Promise.all([
     writeFile(copyEntry, await readFile(entryURL)),
+    writeFile(join(dirname(copyEntry), 'package.json'), await readFile(new URL('./actual-runtime/package.json', import.meta.url))),
     writeFile(copyOperations, await readFile(operationsURL)),
     writeFile(events, ''), writeFile(preload, preloadSource), writeFile(sdk, sdkSource),
     ...Object.entries(seeds).map(([name, bytes]) => writeFile(join(daily, name), bytes, { mode: 0o600 })),

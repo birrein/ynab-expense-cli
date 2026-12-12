@@ -129,15 +129,15 @@ async function publicFixture(check:(run:(command:string,c:unknown,l:object,commi
  const scripts=new URL('../../',import.meta.url);
  try {
   await writeFile(join(root,'package.json'),'{"type":"module"}');
-  let operations=await readFile(new URL('actual-daily-operations.mjs',scripts),'utf8');
+  let operations=await readFile(new URL('actual-runtime/daily-operations.ts',scripts),'utf8');
   operations=operations.replace(/const apiPath=.*?;/,"const apiPath=new URL('./api.mjs',import.meta.url).href;")
    .replace(/const token=execFileSync[^\n]+/,"const token='synthetic';")
-   .replace(/(['"])\.\/(actual-[^'"]+)\1/g,(_m:string,_q:string,p:string)=>JSON.stringify(new URL(p,scripts).href));
-  await writeFile(join(root,'operations.mjs'),operations);
+   .replace(/(['"])\.\/((?:adapters|application|domain)\/[^'"]+)\1/g,(_m:string,_q:string,p:string)=>JSON.stringify(new URL('actual-runtime/'+p,scripts).href));
+  await writeFile(join(root,'operations.ts'),operations);
   await writeFile(join(root,'api.mjs'),`import {writeFileSync} from 'node:fs'; export async function init(){writeFileSync(new URL('./connection',import.meta.url),'unexpected');throw Error('Unexpected synthetic connection');}`);
   let entry=await readFile(new URL('actual-runtime/actual-daily.ts',scripts),'utf8');
-  entry=entry.replace("'../actual-daily-operations.mjs'","'./operations.mjs'")
-   .replace(/(['"])\.\/(?!operations\.mjs)([^'"]+)\1/g,(_m:string,_q:string,p:string)=>JSON.stringify(new URL('actual-runtime/'+p,scripts).href));
+  entry=entry.replace("'./daily-operations.ts'","'./operations.ts'")
+   .replace(/(['"])\.\/(?!operations\.ts)([^'"]+)\1/g,(_m:string,_q:string,p:string)=>JSON.stringify(new URL('actual-runtime/'+p,scripts).href));
   await writeFile(join(root,'cli.ts'),entry);
   const run=async(command:string,c:unknown,l:object,commit=false)=>{
    const state=JSON.stringify({activeRun:{id:'lease'},records:{retained:true},runs:[],...l});

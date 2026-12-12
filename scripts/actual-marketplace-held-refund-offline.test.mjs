@@ -59,7 +59,7 @@ test('official Actual API preserves signed sale reversals and reciprocal tempora
 async function prepareCliTree(sourceRoot,destination){
  await mkdir(destination,{recursive:true});
  await cp(join(sourceRoot,'scripts'),join(destination,'scripts'),{recursive:true,filter:path=>!path.split('/').includes('node_modules')});
- const operationsPath=join(destination,'scripts','actual-daily-operations.mjs');
+ const operationsPath=join(destination,'scripts', 'actual-runtime', 'daily-operations.ts');
  const original=await readFile(operationsPath,'utf8');
  let operations=original.replace('const api=await import(apiPath);','const api=await import(process.env.ACTUAL_OFFLINE_API_PATH);');
  operations=operations.replace("const token=execFileSync('/usr/bin/security',['find-generic-password','-a','actual-server','-s','actual-budget-session-token','-w'],{encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim();","const token='synthetic-offline-token';");

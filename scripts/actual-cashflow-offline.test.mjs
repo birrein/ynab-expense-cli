@@ -861,7 +861,7 @@ async function prepareTree(sourceRoot, destination) {
     recursive: true,
     filter: path => !path.split('/').includes('node_modules'),
   });
-  const operationsPath = join(destination, 'scripts', 'actual-daily-operations.mjs');
+  const operationsPath = join(destination, 'scripts', 'actual-runtime', 'daily-operations.ts');
   const originalOperations = await readFile(operationsPath, 'utf8');
   let operations = originalOperations.replace('const api=await import(apiPath);', 'const api=await import(process.env.ACTUAL_OFFLINE_API_PATH);');
   operations = operations.replace(

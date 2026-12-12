@@ -3,7 +3,7 @@ import { createAdministrativeCommandHandlers, createFinancialCommandHandlers, di
 import { getStatus } from './application/get-status.ts';
 import { createDailyStateReader, dailyReportReader, dailyStatePath, dailyWriteLock } from './adapters/daily-state-reader.ts';
 import { santiagoCalendarClock } from './adapters/santiago-calendar-clock.ts';
-import { administrativeCommandOperations, cleanupTemporaryClients, commandHandlers, financialCommandOperations } from '../actual-daily-operations.mjs';
+import { administrativeCommandOperations, cleanupTemporaryClients, commandHandlers, financialCommandOperations } from './daily-operations.ts';
 
 const handlers = {
   ...commandHandlers,

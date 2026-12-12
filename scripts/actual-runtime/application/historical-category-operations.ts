@@ -22,10 +22,8 @@ export type HistoricalCategoryResult = HistoricalCategoryAction & {
   candidate?: HistoricalCategoryCandidate; verified?: boolean; backup?: string | null;
 };
 
-// actual-daily-operations.mjs: import amendHistoricalCategory from
-// './actual-runtime/application/historical-category-operations.ts'; retain its
-// {connect,snapshot,backup,requireRun,readState:state,save,json} ports unchanged.
-// Tests import both exports here, or classify directly from domain.
+// The financial dispatcher supplies the connection and daily ledger ports.
+// Tests can import this operation or classify directly from the domain.
 export async function amendHistoricalCategory(p: HistoricalCategoryCandidate,commit: boolean,d: HistoricalCategoryPorts): Promise<HistoricalCategoryResult> {
  assert(Object.hasOwn(BUDGETS,p.currency),'Only CLP/USD supported');
  let ledger=commit?await d.requireRun():await d.readState(),{api}=await d.connect(BUDGETS[p.currency as keyof typeof BUDGETS].syncId),before!: HistoricalCategorySnapshot,action!: HistoricalCategoryAction,dir: string | null=null;
