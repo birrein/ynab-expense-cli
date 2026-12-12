@@ -101,3 +101,30 @@ test('a silent destination failure never deletes the original expense',async()=>
 test('changed ledger or dashboard invalidates the reviewed plan before backup',async()=>{
  for(const change of ['changeLedger','changeDashboard']){const h=harness();h.d.expectedPlan=(await migrateStatementFxExpense(h.p,false,h.d)).planHash;h[change]();await assert.rejects(migrateStatementFxExpense(h.p,true,h.d),/plan hash/i);assert.equal(h.events.length,0);}
 });
+
+
+test('a wrong USD row blocks CLP deletion and both retry modes', async () => {
+  const h=harness(),connect=h.d.connect;
+  let connections=0;
+  h.d.connect=async key=>{
+    connections++;
+    const result=await connect(key);
+    if(key==='USD'){
+      const add=result.api.addTransactions;
+      result.api.addTransactions=(account,rows)=>add(account,rows.map(row=>({...row,category:'wrong-category'})));
+    }
+    return result;
+  };
+  const clp=structuredClone(h.state.clp);
+  h.d.expectedPlan=(await migrateStatementFxExpense(h.p,false,h.d)).planHash;
+  await assert.rejects(migrateStatementFxExpense(h.p,true,h.d),{code:'ERR_ASSERTION',message:'New destination differs'});
+  assert.deepEqual(h.state.clp,clp);
+  assert.equal(h.ledger.statementFxExpenseMigrations['old-id'].status,'pending');
+  assert(!h.events.includes('delete'));
+  const before=JSON.stringify([h.ledger,h.state]),calls=connections;
+  for(const commit of [false,true]){
+    await assert.rejects(migrateStatementFxExpense(h.p,commit,h.d),{code:'ERR_ASSERTION',message:'Pending FX expense migration requires investigation'});
+    assert.equal(JSON.stringify([h.ledger,h.state]),before);
+  }
+  assert.equal(connections,calls);
+});
