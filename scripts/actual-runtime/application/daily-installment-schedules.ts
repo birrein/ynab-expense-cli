@@ -30,6 +30,10 @@ type Rule = {
   id: string; stage?: null; tombstone?: boolean; conditionsOp?: string;
   conditions?: RuleCondition[]; actions?: RuleAction[];
 };
+// These views are only used for legacy readback assertions. Keep their expressions
+// verbatim: Node exposes the source in generated AssertionError messages.
+type RuleReadback = Rule & { actions: RuleAction[] };
+type InstallmentRuleReadback = Omit<Rule, 'actions'> & { actions: Array<RuleAction & { value: string }> };
 type Payee = { id: string; name: string; transfer_acct?: string | null };
 type Account = { id: string; closed?: boolean; offbudget?: boolean; [key: string]: unknown };
 type Category = { id: string; hidden?: boolean; [key: string]: unknown };
@@ -128,10 +132,10 @@ export function createDailyInstallmentOperations(d: DailyInstallmentDependencies
         const installment = p.installments[index]; assert.equal(schedule.account, p.account); assert.equal(schedule.payee, payeeId);
         assert.equal(schedule.amount, installment.amount); assert.equal(schedule.date, installment.date); assert.equal(schedule.amountOp, 'is'); assert.equal(schedule.posts_transaction, false);
         assert.equal(scheduleIds[index], schedule.id); assert.equal(ruleIds[index], schedule.rule);
-        const rule = after.rules.find(item => item.id === schedule.rule); assert(rule, 'Missing rule readback');
-        assert(rule.actions!.some(item => item.op === 'link-schedule' && item.value === schedule.id));
-        assert(rule.actions!.some(item => item.op === 'set' && item.field === 'category' && item.value === p.category));
-        assert(rule.actions!.some(item => item.op === 'set' && item.field === 'notes' && typeof item.value === 'string' && item.value.includes(`cuota ${installment.number}/${installment.total}`)));
+        const rule = after.rules.find(item => item.id === schedule.rule) as InstallmentRuleReadback | undefined; assert(rule, 'Missing rule readback');
+        assert(rule.actions.some(a=>a.op==='link-schedule'&&a.value===schedule.id));
+        assert(rule.actions.some(a=>a.op==='set'&&a.field==='category'&&a.value===p.category));
+        assert(rule.actions.some(a=>a.op==='set'&&a.field==='notes'&&a.value.includes(`cuota ${installment.number}/${installment.total}`)));
       }
       for (const [id, balance] of Object.entries(before.balances)) assert.equal(after.balances[id], balance, 'Future schedules must not change balances');
       if (dir) await d.json(dir + '/after.json', after);
@@ -161,9 +165,9 @@ export function createDailyInstallmentOperations(d: DailyInstallmentDependencies
       const after = await d.snapshot(api), name = installmentScheduleName(p, p.installment), fresh = after.schedules.filter(schedule => schedule.name === name);
       assert.equal(fresh.length, 1, `Expected one readback schedule ${name}`); const schedule = fresh[0];
       assert.equal(scheduleId, schedule.id); assert.equal(schedule.account, p.account); assert.equal(schedule.payee, payeeId); assert.equal(schedule.amount, p.installment.amount); assert.equal(schedule.date, p.installment.date); assert.equal(schedule.amountOp, 'is'); assert.equal(schedule.posts_transaction, false); assert.equal(schedule.rule, ruleId);
-      const rule = after.rules.find(item => item.id === ruleId); assert(rule, 'Missing rule readback');
-      assert(rule.actions!.some(item => item.op === 'link-schedule' && item.value === scheduleId)); assert(rule.actions!.some(item => item.op === 'set' && item.field === 'category' && item.value === p.category));
-      assert(rule.actions!.some(item => item.op === 'set' && item.field === 'notes' && typeof item.value === 'string' && item.value.includes(`cuota ${p.installment.number}/${p.installment.total}`)));
+      const rule = after.rules.find(item => item.id === ruleId) as InstallmentRuleReadback | undefined; assert(rule, 'Missing rule readback');
+      assert(rule.actions.some(a=>a.op==='link-schedule'&&a.value===scheduleId)); assert(rule.actions.some(a=>a.op==='set'&&a.field==='category'&&a.value===p.category));
+      assert(rule.actions.some(a=>a.op==='set'&&a.field==='notes'&&a.value.includes(`cuota ${p.installment.number}/${p.installment.total}`)));
       assert.equal(after.transactions.length, before.transactions.length, 'Future installment must not create a posted transaction');
       for (const key of ['accounts', 'categories'] as const) d.equal(after[key], before[key], `Unrelated ${key} changed`);
       const beforePayeeIds = new Set(before.payees.map(payee => payee.id)); for (const payee of after.payees) if (beforePayeeIds.has(payee.id)) d.equal(payee, before.payees.find(item => item.id === payee.id), `Unrelated payee changed ${payee.id}`);
@@ -207,9 +211,9 @@ export function createDailyInstallmentOperations(d: DailyInstallmentDependencies
       assert.equal(after.schedules.length, before.schedules.length + p.futureInstallments.length, 'Unexpected schedule count'); assert.equal(after.rules.length, before.rules.length + p.futureInstallments.length, 'Unexpected rule count');
       for (const [index, schedule] of freshSchedules.entries()) {
         const installment = p.futureInstallments[index]; assert.equal(schedule.account, p.account); assert.equal(schedule.payee, payeeId); assert.equal(schedule.amount, installment.amount); assert.equal(schedule.date, installment.date); assert.equal(schedule.amountOp, 'is'); assert.equal(schedule.posts_transaction, false); assert.equal(scheduleIds[index], schedule.id); assert.equal(ruleIds[index], schedule.rule);
-        const rule = after.rules.find(item => item.id === schedule.rule); assert(rule, 'Missing rule readback');
-        assert(rule.actions!.some(item => item.op === 'link-schedule' && item.value === schedule.id)); assert(rule.actions!.some(item => item.op === 'set' && item.field === 'category' && item.value === p.category));
-        assert(rule.actions!.some(item => item.op === 'set' && item.field === 'notes' && typeof item.value === 'string' && item.value.includes(`cuota ${installment.number}/${installment.total}`)));
+        const rule = after.rules.find(item => item.id === schedule.rule) as InstallmentRuleReadback | undefined; assert(rule, 'Missing rule readback');
+        assert(rule.actions.some(a=>a.op==='link-schedule'&&a.value===schedule.id)); assert(rule.actions.some(a=>a.op==='set'&&a.field==='category'&&a.value===p.category));
+        assert(rule.actions.some(a=>a.op==='set'&&a.field==='notes'&&a.value.includes(`cuota ${installment.number}/${installment.total}`)));
       }
       for (const [id, balance] of Object.entries(before.balances)) assert.equal(after.balances[id], balance, 'Future installments changed balance ' + id);
       if (dir) await d.json(dir + '/after.json', after);
@@ -232,10 +236,10 @@ export function createDailyInstallmentOperations(d: DailyInstallmentDependencies
     } finally { await api.shutdown(); }
     ({ api } = await d.connect(d.BUDGETS[p.currency].syncId));
     try {
-      const after = await d.snapshot(api), target = after.schedules.find(item => item.id === p.scheduleId), rule = after.rules.find(item => item.id === p.ruleId);
+      const after = await d.snapshot(api), target = after.schedules.find(item => item.id === p.scheduleId), rule = after.rules.find(item => item.id === p.ruleId) as RuleReadback | undefined;
       assert(target, 'Target schedule missing after amendment'); assert.equal(target.name, p.newScheduleName); assert.equal(target.account, p.account); assert.equal(target.date, p.date); assert.equal(target.amount, p.newAmount); assert.equal(target.posts_transaction, false); assert.equal(target.rule, p.ruleId);
-      assert(rule, 'Target rule missing after amendment'); assert.equal(conditionValue(rule, 'amount'), p.newAmount); assert(rule.actions!.some(item => item.op === 'link-schedule' && item.value === p.scheduleId));
-      assert(rule.actions!.some(item => item.op === 'set' && item.field === 'category' && item.value === p.category)); assert(rule.actions!.some(item => item.op === 'set' && item.field === 'notes' && item.value === p.notes));
+      assert(rule, 'Target rule missing after amendment'); assert.equal(conditionValue(rule, 'amount'), p.newAmount); assert(rule.actions.some(item=>item.op==='link-schedule'&&item.value===p.scheduleId));
+      assert(rule.actions.some(item=>item.op==='set'&&item.field==='category'&&item.value===p.category)); assert(rule.actions.some(item=>item.op==='set'&&item.field==='notes'&&item.value===p.notes));
       assert.equal(after.transactions.length, before.transactions.length, 'Schedule amendment must not create posted transactions');
       for (const key of ['accounts', 'categories', 'payees'] as const) d.equal(after[key], before[key], `Unrelated ${key} changed`);
       for (const item of before.transactions) d.equal(after.transactions.find(candidate => candidate.id === item.id), item, 'Transaction changed during schedule amendment ' + item.id);
@@ -273,15 +277,15 @@ export function createDailyInstallmentOperations(d: DailyInstallmentDependencies
       for (const item of before.transactions) d.equal(after.transactions.find(candidate => candidate.id === item.id), item, 'Transaction changed during schedule note amendment ' + item.id);
       for (const rule of before.rules) if (!ruleIds.has(rule.id)) d.equal(after.rules.find(candidate => candidate.id === rule.id), rule, 'Unrelated rule changed ' + rule.id);
       for (const item of p.series) {
-        const rule = after.rules.find(candidate => candidate.id === item.ruleId); assert(rule, 'Schedule notes target rule missing after amendment'); assert.equal(conditionValue(rule, 'amount'), item.amount);
-        assert(rule.actions!.some(action => action.op === 'link-schedule' && action.value === item.scheduleId)); assert(rule.actions!.some(action => action.op === 'set' && action.field === 'category' && action.value === p.category));
-        assert(rule.actions!.some(action => action.op === 'set' && action.field === 'notes' && action.value === `${p.notesBase}; cuota ${item.number}/${p.series.length}; cargo futuro ${item.date}`));
+        const rule = after.rules.find(candidate => candidate.id === item.ruleId) as RuleReadback | undefined; assert(rule, 'Schedule notes target rule missing after amendment'); assert.equal(conditionValue(rule, 'amount'), item.amount);
+        assert(rule.actions.some(action=>action.op==='link-schedule'&&action.value===item.scheduleId)); assert(rule.actions.some(action=>action.op==='set'&&action.field==='category'&&action.value===p.category));
+        assert(rule.actions.some(action=>action.op==='set'&&action.field==='notes'&&action.value===`${p.notesBase}; cuota ${item.number}/${p.series.length}; cargo futuro ${item.date}`));
       }
       assert.equal(after.rules.length, before.rules.length, 'Unexpected rule count after schedule note amendment');
       for (const [id, balance] of Object.entries(before.balances)) assert.equal(after.balances[id], balance, 'Schedule note amendment changed balance ' + id);
       if (dir) await d.json(dir + '/after.json', after);
       lease = await d.requireRun(); const existing = lease.records[p.sourceId]; assert(existing, 'Existing Decathlon ledger record missing');
-      const record: Record<string, unknown> = { ...existing, scheduleIds: p.series.map(item => item.scheduleId), ruleIds: p.series.map(item => item.ruleId), reason: (p as ScheduleNotesAmendment & { reason?: string }).reason ?? '3 cuotas futuras; suma exacta del precio real', roundingAdjustment: 0, seriesTotal: existing.amount, verifiedAt: new Date().toISOString(), backup: dir };
+      const record: Record<string, unknown> = { ...existing, transactionId: null, scheduleIds: p.series.map(item => item.scheduleId), ruleIds: p.series.map(item => item.ruleId), reason: (p as ScheduleNotesAmendment & { reason?: string }).reason ?? '3 cuotas futuras; suma exacta del precio real', roundingAdjustment: 0, seriesTotal: existing.amount, verifiedAt: new Date().toISOString(), backup: dir };
       for (const id of p.sourceIds) lease.records[id] = record; await d.save(lease); return { ...action, verified: true, backup: dir };
     } finally { await api.shutdown(); }
   }
