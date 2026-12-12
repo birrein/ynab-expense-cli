@@ -15,6 +15,8 @@ import { amendHistoricalTag } from './actual-runtime/application/historical-tag-
 import { pendingStatementCreditConflict, reservedStatementCreditConflict } from './actual-runtime/domain/statement-credit-policy.ts';
 import { uberCashReservedSourceConflict, hasPendingMixedComponent, mixedComponentSourceConflict, hasPendingMixedSplit, mixedSplitSourceConflict } from './actual-runtime/domain/retired-uber-source-guards.ts';
 import { BUDGETS, candidateImportedId, candidateSourceNotes, candidateTransactionNotes, validateRefund, validateCandidate, classifyCandidate, verifyTransaction, validateResolution, nextWindows, locateCreatedTransaction, applySimplePayeeCategoryRule, validateInstallmentPlan, classifyInstallmentPlan, validateRemainingInstallmentPlan, classifyRemainingInstallmentPlan, validateRemainingInstallmentsPlan, classifyRemainingInstallmentsPlan, installmentScheduleName, validateScheduleAmendment, classifyScheduleAmendment, validateScheduleNotesAmendment, classifyScheduleNotesAmendment } from './actual-runtime/domain/daily-policy.ts';
+import { equal, snapshot } from './actual-runtime/application/daily-snapshot.ts';
+import { createDailyAdministrativeOperations } from './actual-runtime/application/daily-administrative-operations.ts';
 const apiPath=new URL('./actual-runtime/node_modules/@actual-app/api/dist/index.js',import.meta.url).href;
 let args=[];
 // Only directories created by this process are eligible for successful-run cleanup.
@@ -37,19 +39,11 @@ async function connect(syncId){
  try{if(syncId)await api.downloadBudget(syncId);}catch(e){await api.shutdown();throw e;}
  return {api,rt};
 }
-async function snapshot(api){
- const accounts=await api.getAccounts(),transactions=[];
- for(const a of accounts)transactions.push(...await api.getTransactions(a.id,'1900-01-01','2100-01-01'));
- const balances={};for(const a of accounts)balances[a.id]=await api.getAccountBalance(a.id,'2100-01-01');
- return {accounts,transactions,categories:await api.getCategories(),payees:await api.getPayees(),rules:await api.getRules(),schedules:await api.getSchedules(),balances};
-}
 async function backup(api,currency,before){
  const dir=root+'/backups/'+Date.now()+'-'+currency;await mkdir(dir,{recursive:true,mode:0o700});
  await writeFile(dir+'/budget.zip',await api.exportBudget(),{mode:0o600,flag:'wx'});
  await json(dir+'/before.json',before);return dir;
 }
-function canonical(v){if(Array.isArray(v))return v.map(canonical);if(v&&typeof v==='object')return Object.fromEntries(Object.keys(v).sort().map(k=>[k,canonical(v[k])]));return v;}
-const equal=(a,b,msg)=>assert.deepEqual(canonical(a),canonical(b),msg);
 function validateLive(c,s){
  assert(s.accounts.some(a=>a.id===c.account&&!a.closed&&!a.offbudget),'Account missing/closed/offbudget');
  const cats=[c.category,...(c.splits??[]).map(x=>x.category)].filter(Boolean);
@@ -481,29 +475,10 @@ export const financialCommandOperations={
  apply:(suppliedArgs,candidate)=>withSuppliedArgs(suppliedArgs,()=>financial(candidate,true)),
  remove:(suppliedArgs,candidate,commit)=>withSuppliedArgs(suppliedArgs,()=>removeCandidate(candidate,commit)),
 };
-async function inventoryBudgets(){const{api}=await connect();try{return await api.getBudgets();}finally{await api.shutdown();}}
-async function createSnapshot(currency){assert(BUDGETS[currency]);const{api}=await connect(BUDGETS[currency].syncId);
- try{const s=await snapshot(api),path=root+'/snapshot-'+currency+'-'+Date.now()+'.json';await json(path,s);return {path,accounts:s.accounts,categories:s.categories,transactions:s.transactions.length};}finally{await api.shutdown();}
-}
-async function adoptBudgets(){
- assert(args.includes('--commit'),'--commit required');
- const pendingState=await state();if(Object.keys(pendingState.crossAccountGmailDuplicates??{}).length)assert(!(await import('./actual-runtime/domain/cross-account-gmail-dedup-policy.ts')).hasPendingGmailDedup(pendingState),'Pending Gmail duplicate requires investigation');assert(!Object.values(pendingState.uberSplitDuplicates??{}).some(x=>x?.status==='pending'),'Pending Uber split retirement requires investigation');assert(!Object.values(pendingState.crossAccountRefundOverlaps??{}).some(x=>x?.status==='pending'),'Pending cross-account refund overlap requires investigation');assert(!Object.values(pendingState.providerRideDedups??{}).some(x=>x?.status==='pending'),'Pending provider ride retirement requires investigation');assert(!Object.values(pendingState.uberCashReconstructions??{}).some(x=>x?.status==='pending'),'Pending Uber Cash reconstruction requires investigation');
- assertNoPendingCrossCurrencyDebt(pendingState);
- assert(!(await import('./actual-runtime/domain/statement-fx-expense-policy.ts')).hasPendingFxExpenseMigration(pendingState),'Pending FX expense migration requires investigation');
- if(Object.keys(pendingState.mixedUberCashSplits??{}).length)assert(!hasPendingMixedSplit(pendingState),'Pending mixed Uber Cash split requires investigation');
- assert(!hasPendingMixedComponent(pendingState),'Pending mixed Uber Cash component requires investigation');
- assert(!(await import('./actual-runtime/domain/historical-audit-guards.ts')).hasPendingPartialMigration(pendingState),'Pending historical account migration requires investigation');
- const{api}=await connect();let budgets;try{budgets=await api.getBudgets();}finally{await api.shutdown();}
- const targets=[...Object.entries(BUDGETS).map(([currency,b])=>({currency,...b})),{currency:'YNAB-CLP',syncId:'84c7b3ba-8389-4b0c-9bad-59041c29c0d2',name:'Archivo YNAB CLP'},{currency:'YNAB-USD',syncId:'51e1e127-74c7-4052-8bba-c691d1cb53f1',name:'Archivo YNAB USD'}];
- const results=[];
- for(const t of targets){
-  assert(budgets.some(b=>b.groupId===t.syncId),'Missing expected budget');
-  const{api,rt}=await connect(t.syncId);let before,dir;
-  try{before=await snapshot(api);dir=await backup(api,t.currency,before);await rt.send('save-prefs',{budgetName:t.name});await api.sync();}finally{await api.shutdown();}
-  const fresh=await connect(t.syncId);
-  try{equal(await snapshot(fresh.api),before,'Renaming changed financial data');const b=(await fresh.api.getBudgets()).find(b=>b.groupId===t.syncId);assert.equal(b.name,t.name);results.push({name:t.name,syncId:t.syncId,backup:dir,verified:true});}finally{await fresh.api.shutdown();}
- }return results;
-}
+const {inventory:inventoryBudgets,snapshot:createSnapshot,adoptBudgets}=createDailyAdministrativeOperations({
+ BUDGETS,root,hasCommit:()=>args.includes('--commit'),assertNoPendingCrossCurrencyDebt,hasPendingMixedSplit,hasPendingMixedComponent,
+ connect,state,snapshot,backup,json,equal,
+});
 export const administrativeCommandOperations={
  inventory:suppliedArgs=>withSuppliedArgs(suppliedArgs,inventoryBudgets),
  snapshot:(suppliedArgs,currency)=>withSuppliedArgs(suppliedArgs,()=>createSnapshot(currency)),
