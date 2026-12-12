@@ -92,7 +92,7 @@ export function classifyCashflowCategory(
   assert(supportedCurrencies.includes(p.currency));
   assert(typeof p.evidence==='string'&&p.evidence.trim().length>=30);
 
-  const t = p.oldTransaction;
+  const t = p.oldTransaction as CashflowCategoryTransaction & { subtransactions?: { length?: number } };
   assert(t&&t.id&&t.account&&t.date&&t.amount<0&&t.imported_id===p.sourceId&&t.category===null&&!t.is_parent&&!t.is_child&&!t.transfer_id&&!t.reconciled&&!t.schedule&&!t.subtransactions?.length);
   cashflowCategoryNotes(p);
   assert(s.accounts.some(a=>a.id===t.account&&!a.closed&&!a.offbudget));
