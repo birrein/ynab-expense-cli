@@ -17,6 +17,7 @@ import { uberCashReservedSourceConflict, hasPendingMixedComponent, mixedComponen
 import { BUDGETS, candidateImportedId, candidateSourceNotes, candidateTransactionNotes, validateRefund, validateCandidate, classifyCandidate, verifyTransaction, validateResolution, nextWindows, locateCreatedTransaction, applySimplePayeeCategoryRule, validateInstallmentPlan, classifyInstallmentPlan, validateRemainingInstallmentPlan, classifyRemainingInstallmentPlan, validateRemainingInstallmentsPlan, classifyRemainingInstallmentsPlan, installmentScheduleName, validateScheduleAmendment, classifyScheduleAmendment, validateScheduleNotesAmendment, classifyScheduleNotesAmendment } from './actual-runtime/domain/daily-policy.ts';
 import { equal, snapshot } from './actual-runtime/application/daily-snapshot.ts';
 import { createDailyAdministrativeOperations } from './actual-runtime/application/daily-administrative-operations.ts';
+import { createDailyRemovalOperations } from './actual-runtime/application/daily-removal-operations.ts';
 const apiPath=new URL('./actual-runtime/node_modules/@actual-app/api/dist/index.js',import.meta.url).href;
 let args=[];
 // Only directories created by this process are eligible for successful-run cleanup.
@@ -418,57 +419,10 @@ async function scheduleNotesAmendmentFinancial(p,commit){
  }finally{await api.shutdown();}
 }
 function conditionValue(rule,field){return rule.conditions?.find(item=>item.field===field)?.value;}
-function validateRemoval(c){
- assert(BUDGETS[c.currency],'Only CLP/USD supported');
- for(const k of ['account','date','payeeName','transactionId','sourceId','evidence','notes'])assert(typeof c[k]==='string'&&c[k].trim(),`Missing ${k}`);
- assert(Number.isSafeInteger(c.amount)&&c.amount<0,'Expense amount must be negative integer cents');
- assert(Array.isArray(c.sourceIds)&&c.sourceIds.length>0&&c.sourceIds.includes(c.sourceId)&&c.sourceIds.every(x=>typeof x==='string'&&x.trim()),'Missing source IDs');
- return c;
-}
-async function removeFinancial(c,commit){
- {const l=commit?await requireRun():await state();if(Object.keys(l.crossAccountGmailDuplicates??{}).length){const m=await import('./actual-runtime/domain/cross-account-gmail-dedup-policy.ts');if(commit)assert(!m.hasPendingGmailDedup(l),'Pending Gmail duplicate requires investigation');if(m.gmailDedupSourceConflict(c,l))return {action:'review',reason:'Source or transaction belongs to a retired Gmail duplicate'};}}
- if(reservedStatementCreditConflict(c,await state()))return {action:'review',reason:'Source or transaction belongs to statement credit'};
- {const l=commit?await requireRun():await state();if(Object.keys(l.mixedUberCashSplits??{}).length&&mixedSplitSourceConflict(c,l))return {action:'review',reason:'Source or transaction belongs to mixed Uber Cash split'};}
- {const l=commit?await requireRun():await state();if(mixedComponentSourceConflict(c,l))return {action:'review',reason:'Source or transaction belongs to mixed Uber Cash component'};}
- validateRemoval(c);let lease=commit?await requireRun():await state();
- if(Object.keys(lease.uberCashReconstructions??{}).length&&uberCashReservedSourceConflict(c,lease))return {action:'review',reason:'Source belongs to Uber Cash reconstruction'};
- if(Object.values(lease.crossAccountStatementRefunds??{}).some(x=>['pending','registered-pending-category'].includes(x?.status))&&(await import('./actual-runtime/domain/linked-refund-category-policy.ts')).pendingRefundPairConflict(c,lease))return {action:'review',reason:'Linked refund pair requires paired category resolution'};
- let {api}=await connect(BUDGETS[c.currency].syncId),before,dir;
- try{
-  before=await snapshot(api);
-  const tx=before.transactions.find(t=>t.id===c.transactionId);
-  assert(tx,'Transaction missing before removal');
-  assert(!tx.is_parent&&!tx.is_child&&!tx.transfer_id&&!tx.subtransactions?.length,'Refusing to remove split or transfer');
-  assert.equal(tx.account,c.account,'Removal account mismatch');
-  assert.equal(tx.date,c.date,'Removal date mismatch');
-  assert.equal(tx.amount,c.amount,'Removal amount mismatch');
-  const payee=before.payees.find(p=>p.id===tx.payee);
-  assert.equal(payee?.name,c.payeeName,'Removal payee mismatch');
-  for(const id of c.sourceIds)assert(tx.imported_id===`gmail:${id}`||tx.notes?.includes(`https://mail.google.com/mail/u/0/#all/${id}`),`Removal source mismatch ${id}`);
-  if(!commit)return {action:'delete',label:'Actual/Ignore',id:c.transactionId,candidate:c};
-  dir=await backup(api,c.currency,before);
-  await api.deleteTransaction(c.transactionId);await api.sync();
- }finally{await api.shutdown();}
- ({api}=await connect(BUDGETS[c.currency].syncId));
- try{
-  const after=await snapshot(api);
-  assert(!after.transactions.some(t=>t.id===c.transactionId),'Transaction still exists after removal');
-  assert.equal(after.transactions.length,before.transactions.length-1,'Unexpected transaction count after removal');
-  const afterById=new Map(after.transactions.map(t=>[t.id,t]));
-  for(const t of before.transactions)if(t.id!==c.transactionId)equal(afterById.get(t.id),t,'Unrelated transaction changed');
-  for(const [id,balance]of Object.entries(before.balances))assert.equal(after.balances[id],balance-(id===c.account?c.amount:0),'Unexpected balance change '+id);
-  if(dir)await json(dir+'/after.json',after);
-  lease=await requireRun();for(const id of c.sourceIds)delete lease.records[id];await save(lease);
-  return {action:'delete',label:'Actual/Ignore',id:c.transactionId,verified:true,backup:dir};
- }finally{await api.shutdown();}
-}
-async function removeCandidate(c,commit){
- if(commit){
-  const l=await requireRun(),m=await import('./actual-runtime/domain/statement-fx-expense-policy.ts');assertNoPendingCrossCurrencyDebt(l);assert(!Object.values(l.uberSplitDuplicates??{}).some(x=>x?.status==='pending'),'Pending Uber split retirement requires investigation');assert(!m.hasPendingFxExpenseMigration(l),'Pending FX expense migration requires investigation');assert(!m.migrationSourceConflict(c,l),'Source belongs to completed cross-budget expense migration');if(Object.keys(l.mixedUberCashSplits??{}).length)assert(!hasPendingMixedSplit(l),'Pending mixed Uber Cash split requires investigation');assert(!hasPendingMixedComponent(l),'Pending mixed Uber Cash component requires investigation');assert(!Object.values(l.crossAccountRefundOverlaps??{}).some(x=>x?.status==='pending'),'Pending cross-account refund overlap requires investigation');assert(!Object.values(l.providerRideDedups??{}).some(x=>x?.status==='pending'),'Pending provider ride retirement requires investigation');assert(!Object.values(l.uberCashReconstructions??{}).some(x=>x?.status==='pending'),'Pending Uber Cash reconstruction requires investigation');assert(!(await import('./actual-runtime/domain/historical-audit-guards.ts')).hasPendingPartialMigration(l),'Pending historical account migration requires investigation');return removeFinancial(c,true);
- }
- if((await import('./actual-runtime/domain/statement-fx-expense-policy.ts')).migrationSourceConflict(c,await state()))return {action:'review',reason:'Source or transaction belongs to completed cross-budget expense migration'};
- return removeFinancial(c,false);
-}
+const {removeCandidate}=createDailyRemovalOperations({
+ BUDGETS,requireRun,state,assertNoPendingCrossCurrencyDebt,connect,snapshot,backup,json,equal,save,
+ reservedStatementCreditConflict,hasPendingMixedSplit,mixedSplitSourceConflict,mixedComponentSourceConflict,hasPendingMixedComponent,uberCashReservedSourceConflict,
+});
 async function withSuppliedArgs(suppliedArgs,operation){args=[...suppliedArgs];return operation();}
 export const financialCommandOperations={
  plan:(suppliedArgs,candidate)=>withSuppliedArgs(suppliedArgs,()=>financial(candidate,false)),
