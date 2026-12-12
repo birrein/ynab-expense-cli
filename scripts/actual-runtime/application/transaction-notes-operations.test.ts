@@ -63,3 +63,25 @@ for(const stage of ['backup','update','readback'])test(`${stage} failure never s
  if(stage==='readback')r.deps.snapshot=async()=>{const s=await original();if(++snapshots===3)s.balances={acct:0};return s;};
  await assert.rejects(amendTransactionNotes(r.p,true,r.deps));assert.equal(r.saved,null);assert.equal(r.events.at(-1),'shutdown');
 });
+
+
+test('prefix amendment rejects Unicode duplicates and glued tags before I/O', async () => {
+ for (const [notes, message] of [
+  ['Receipt #𐐀\n#𐐨', 'Duplicate tag occurrences require review\n\n1 !== 2\n'],
+  ['Receipt #Cafe\u0301#Other', 'Ambiguous glued hashtag tokens require review'],
+ ]) {
+  for (const commit of [false, true]) {
+   const r = fixture(2);
+   r.p.oldNotes = notes + '\nhttps://mail.google.com/mail/u/0/#all/abc';
+   r.live.transactions[0].notes = r.p.oldNotes;
+   const ledger = JSON.stringify(r.state), budget = JSON.stringify(r.live);
+   await assert.rejects(amendTransactionNotes(r.p, commit, r.deps), {
+    name:'AssertionError', code:'ERR_ASSERTION', message,
+   });
+   assert.deepEqual(r.events, []);
+   assert.equal(JSON.stringify(r.state), ledger);
+   assert.equal(JSON.stringify(r.live), budget);
+   assert.equal(r.saved, null);
+  }
+ }
+});
