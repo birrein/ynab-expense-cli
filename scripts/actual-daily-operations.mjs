@@ -5,7 +5,6 @@ import { randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { dailyRoot as root, readDailyState, dailyStateStore, dailyWriteLock } from './actual-runtime/adapters/daily-state-reader.ts';
 import { santiagoCalendarClock } from './actual-runtime/adapters/santiago-calendar-clock.ts';
-import { prefixNoteTags } from './actual-runtime/domain/note-tags.ts';
 import { correctPostingDates } from './actual-runtime/adapters/transfer-posting-date-adapter.ts';
 import { correctTransferDate } from './actual-runtime/adapters/transfer-date-adapter.ts';
 import { correctIncomeDate } from './actual-runtime/adapters/historical-income-date-adapter.ts';
@@ -14,11 +13,12 @@ import { amendTransactionNotes } from './actual-runtime/application/transaction-
 import { amendHistoricalTag } from './actual-runtime/application/historical-tag-operations.ts';
 import { pendingStatementCreditConflict, reservedStatementCreditConflict } from './actual-runtime/domain/statement-credit-policy.ts';
 import { uberCashReservedSourceConflict, hasPendingMixedComponent, mixedComponentSourceConflict, hasPendingMixedSplit, mixedSplitSourceConflict } from './actual-runtime/domain/retired-uber-source-guards.ts';
-import { BUDGETS, candidateImportedId, candidateTransactionNotes, validateRefund, validateCandidate, classifyCandidate, verifyTransaction, validateResolution, locateCreatedTransaction, applySimplePayeeCategoryRule } from './actual-runtime/domain/daily-policy.ts';
+import { BUDGETS } from './actual-runtime/domain/daily-policy.ts';
 import { equal, snapshot } from './actual-runtime/application/daily-snapshot.ts';
 import { createDailyAdministrativeOperations } from './actual-runtime/application/daily-administrative-operations.ts';
 import { createDailyRemovalOperations } from './actual-runtime/application/daily-removal-operations.ts';
 import { createDailyInstallmentOperations } from './actual-runtime/application/daily-installment-schedules.ts';
+import { createDailyExpenseOperations } from './actual-runtime/application/daily-expense-operations.ts';
 const apiPath=new URL('./actual-runtime/node_modules/@actual-app/api/dist/index.js',import.meta.url).href;
 let args=[];
 // Only directories created by this process are eligible for successful-run cleanup.
@@ -45,11 +45,6 @@ async function backup(api,currency,before){
  const dir=root+'/backups/'+Date.now()+'-'+currency;await mkdir(dir,{recursive:true,mode:0o700});
  await writeFile(dir+'/budget.zip',await api.exportBudget(),{mode:0o600,flag:'wx'});
  await json(dir+'/before.json',before);return dir;
-}
-function validateLive(c,s){
- assert(s.accounts.some(a=>a.id===c.account&&!a.closed&&!a.offbudget),'Account missing/closed/offbudget');
- const cats=[c.category,...(c.splits??[]).map(x=>x.category)].filter(Boolean);
- for(const id of cats)assert(s.categories.some(x=>x.id===id&&!x.hidden),'Unknown/hidden category');
 }
 const retiredHistoricalOperations=new Set([
  'historicalDuplicateExpenseRetirement',
@@ -153,70 +148,18 @@ async function financial(c,commit,noteOperation){
  if(c.remainingInstallment)return remainingInstallmentFinancial(c,commit);
  if(c.installments)return installmentFinancial(c,commit);
  {const l=commit?await requireRun():await state();if(Object.keys(l.uberCashReconstructions??{}).length&&uberCashReservedSourceConflict(c,l))return {action:'review',reason:'Source belongs to Uber Cash reconstruction'};}
- validateCandidate(c);let lease=commit?await requireRun():null;
- let {api}=await connect(BUDGETS[c.currency].syncId), before,dir,action,expectedId,effective=c,ruleId=null,resolutionKind=null,createdNotes,createdSplitNotes;
- try{
-  before=await snapshot(api);
-  ({candidate:effective,ruleId}=applySimplePayeeCategoryRule(c,before.payees,before.rules));
-  validateCandidate(effective);validateLive(effective,before);validateRefund(effective,before.transactions);action=classifyCandidate(effective,before.transactions);
-  const ruleResult=ruleId?{ruleApplied:ruleId,category:effective.category}:{};
-  if(action.action==='review')return {...action,candidate:effective,...ruleResult};
-  if(action.action==='create'){
-   createdNotes=candidateTransactionNotes(effective);
-   createdSplitNotes=effective.splits?.map(x=>prefixNoteTags(x.notes??''));
-  }
-  if(!commit)return {...action,candidate:effective,...ruleResult,...(action.action==='create'?{newNotes:createdNotes,...(createdSplitNotes?{splitNotes:createdSplitNotes}:{})}:{})};
-  if(action.action==='existing'){
-   expectedId=action.id;const old=before.transactions.find(t=>t.id===expectedId);
-   if(effective.resolveId){
-    const resolution=validateResolution(effective,old);resolutionKind=resolution.kind;dir=await backup(api,effective.currency,before);
-    if(resolution.kind==='split')await api.updateTransaction(expectedId,{category:null,is_parent:true,subtransactions:effective.splits.map(x=>({amount:x.amount,category:x.category,notes:x.notes??''}))});
-    else await api.updateTransaction(expectedId,{category:effective.category});
-    await api.sync();
-   }else verifyTransaction(effective,old);
-  }else{
-   dir=await backup(api,effective.currency,before);
-   let payee=before.payees.find(p=>p.name.toLowerCase()===effective.payeeName.toLowerCase()&&!p.transfer_acct)?.id;
-   if(!payee)payee=await api.createPayee({name:effective.payeeName});
-   const tx={date:effective.date,amount:effective.amount,payee,category:effective.category??null,imported_id:candidateImportedId(effective),cleared:false,notes:createdNotes};
-   if(effective.splits){tx.is_parent=true;tx.subtransactions=effective.splits.map((x,i)=>({amount:x.amount,category:x.category,notes:createdSplitNotes[i]}));}
-   await api.addTransactions(effective.account,[tx],{runTransfers:false,learnCategories:false});
-   expectedId=locateCreatedTransaction(effective,await api.getTransactions(effective.account,effective.date,effective.date));await api.sync();
-  }
- }finally{await api.shutdown();}
- ({api}=await connect(BUDGETS[c.currency].syncId));
- try{
-  const after=await snapshot(api),actual=after.transactions.find(t=>t.id===expectedId);verifyTransaction(effective,actual);
-  if(action.action==='create'){
-   assert.equal(actual.notes,createdNotes,'Created notes differ from preview');
-   if(effective.splits){
-    const notes=xs=>xs.map(x=>JSON.stringify([x.amount,x.category,x.notes??''])).sort();
-    assert.deepEqual(notes(actual.subtransactions),notes(effective.splits.map((x,i)=>({...x,notes:createdSplitNotes[i]}))),'Created split notes differ from preview');
-   }
-  }
-  for(const k of ['accounts','categories','rules','schedules'])equal(after[k],before[k],`Unrelated ${k} changed`);
-  const afterById=new Map(after.transactions.map(t=>[t.id,t]));
-  for(const t of before.transactions)if(t.id!==effective.resolveId)equal(afterById.get(t.id),t,'Unrelated transaction changed '+t.id);
-  assert.equal(after.transactions.length,before.transactions.length+(action.action==='create'?1:0),'Unexpected transaction count');
-  if(effective.resolveId){
-   const old=before.transactions.find(t=>t.id===expectedId);
-   if(resolutionKind==='split')for(const k of ['account','date','amount','payee','imported_id','notes','cleared'])assert.equal(actual[k],old[k],`Split resolution changed ${k}`);
-   else {const a={...actual,category:null};equal(a,old,'Resolution changed other fields');}
-  }
-  for(const [id,balance]of Object.entries(before.balances))assert.equal(after.balances[id],balance+(action.action==='create'&&id===effective.account?effective.amount:0),'Unexpected balance change '+id);
-  if(dir)await json(dir+'/after.json',after);
-  // Financial verification precedes durable ledger; Gmail labels are a separate, retryable step.
-  lease=await requireRun();const record={...(effective.refundOf?{refundOf:effective.refundOf}:{}),...(effective.sourceType?{sourceType:effective.sourceType}:{}),transactionId:expectedId,currency:effective.currency,account:effective.account,date:effective.date,amount:effective.amount,payee:effective.payeeName,category:effective.category??null,sourceIds:effective.sourceIds,status:effective.category||effective.splits?'registered':'pending-category',reason:ruleId?null:(effective.categoryReason??null),verifiedAt:new Date().toISOString(),backup:dir??null};
-  for(const id of effective.sourceIds)lease.records[id]=record;
-  await save(lease);return {...action,id:expectedId,label:effective.sourceType==='manual'?null:record.status==='registered'?'Actual/Registered':'Actual/Review',verified:true,backup:dir,...(ruleId?{ruleApplied:ruleId,category:effective.category}:{})};
- }finally{await api.shutdown();}
+ return expenseFinancial(c,commit);
 }
+
 const {installmentFinancial,remainingInstallmentFinancial,remainingInstallmentsFinancial,scheduleAmendmentFinancial,scheduleNotesAmendmentFinancial}=createDailyInstallmentOperations({
  BUDGETS,connect,snapshot,backup,json,requireRun,save,equal,
 });
 const {removeCandidate}=createDailyRemovalOperations({
  BUDGETS,requireRun,state,assertNoPendingCrossCurrencyDebt,connect,snapshot,backup,json,equal,save,
  reservedStatementCreditConflict,hasPendingMixedSplit,mixedSplitSourceConflict,mixedComponentSourceConflict,hasPendingMixedComponent,uberCashReservedSourceConflict,
+});
+const {expenseFinancial}=createDailyExpenseOperations({
+ BUDGETS,connect:async syncId=>({api:(await connect(syncId)).api}),snapshot,backup,json,requireRun,save,equal,
 });
 async function withSuppliedArgs(suppliedArgs,operation){args=[...suppliedArgs];return operation();}
 export const financialCommandOperations={
