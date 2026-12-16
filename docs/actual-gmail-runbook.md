@@ -163,7 +163,7 @@ Respaldo por escritura en `daily/backups/<timestamp>-<moneda>/budget.zip`, befor
 
 ### Respaldo diario automatizado en Google Drive y retención
 
-El script `scripts/actual-backup.mjs` (ejecutado diariamente a las **08:30 AM** vía LaunchAgent `cl.birrein.actual-backup`) usa la API oficial fijada en `scripts/actual-runtime`, espera hasta 20 minutos a que terminen el `write.lock` y el `activeRun`, adquiere el mismo lock del adaptador y vuelve a comprobar la corrida antes de respaldar. Si no puede hacerlo, falla sin escribir el respaldo. La salida se guarda en `/Users/birrein/Library/CloudStorage/GoogleDrive-birrein@gmail.com/Mi unidad/Backups/ActualBudget/`:
+El script `scripts/actual-runtime/actual-backup.ts` (ejecutado diariamente a las **08:30 AM** vía LaunchAgent `cl.birrein.actual-backup`) usa la API oficial fijada en `scripts/actual-runtime`, espera hasta 20 minutos a que terminen el `write.lock` y el `activeRun`, adquiere el mismo lock del adaptador y vuelve a comprobar la corrida antes de respaldar. Si no puede hacerlo, falla sin escribir el respaldo. La salida se guarda en `/Users/birrein/Library/CloudStorage/GoogleDrive-birrein@gmail.com/Mi unidad/Backups/ActualBudget/`:
 
 - `Finanzas-CLP.zip` y `Finanzas-USD.zip`: exportaciones oficiales (`api.exportBudget()`) listas para importar desde la interfaz web de Actual Budget.
 - `state.json`: copia del estado autoritativo de la automatización diaria.
@@ -176,7 +176,7 @@ El respaldo no elimina automáticamente copias locales o de Drive, snapshots ni 
 Comandos útiles:
 - Vista previa sin cambios: `node scripts/actual-runtime/actual-backup.ts --dry-run`
 - Ejecutar respaldo manual (idempotente por día; rechaza sobrescribir destinos existentes incluso con `--force`): `node scripts/actual-runtime/actual-backup.ts --commit`
-- El LaunchAgent sigue usando `scripts/actual-backup.mjs` a las 08:30. Ese lanzador delega en TypeScript sin cambiar los argumentos.
+- El LaunchAgent ejecuta directamente `scripts/actual-runtime/actual-backup.ts --commit` con Node 24.22.3 a las 08:30.
 - Ver estado del LaunchAgent: `launchctl print gui/$(id -u)/cl.birrein.actual-backup`
 
 Cómo restaurar:

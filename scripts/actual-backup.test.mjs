@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 
-const scriptPath = new URL('./actual-backup.mjs', import.meta.url).pathname;
+const scriptPath = new URL('./actual-runtime/actual-backup.ts', import.meta.url).pathname;
 
 function createSqliteDb(dbPath, sql) {
   execFileSync('/usr/bin/sqlite3', [dbPath, sql]);
@@ -72,7 +72,7 @@ async function setupIsolatedEnv() {
   return { root, pilotDir, dailyDir, serverFilesDir, userFilesDir, driveBackupDir, apiMockPath };
 }
 
-test('native entry and compatibility launcher preserve the synthetic default dry-run boundary', async () => {
+test('native entry defaults to dry-run without changing synthetic inputs', async () => {
   const env = await setupIsolatedEnv();
   try {
     const snapshot = async () => Promise.all((await readdir(env.root, { recursive: true, withFileTypes: true }))
@@ -92,18 +92,13 @@ test('native entry and compatibility launcher preserve the synthetic default dry
       ACTUAL_BACKUP_DEST: env.driveBackupDir,
     };
     const args = ['--date', '2026-10-20'];
-    const native = spawnSync(process.execPath, [new URL('./actual-runtime/actual-backup.ts', import.meta.url).pathname, ...args], {
+    const native = spawnSync(process.execPath, [scriptPath, ...args], {
       encoding: 'utf8', env: isolatedEnv, timeout: 5000,
     });
-    const launcher = spawnSync(process.execPath, [scriptPath, ...args], { encoding: 'utf8', env: isolatedEnv, timeout: 5000 });
-
-    for (const child of [native, launcher]) {
-      assert.equal(child.error, undefined);
-      assert.equal(child.signal, null);
-      assert.equal(child.status, 0, child.stderr);
-      assert.equal(child.stderr, '');
-    }
-    assert.equal(launcher.stdout, native.stdout);
+    assert.equal(native.error, undefined);
+    assert.equal(native.signal, null);
+    assert.equal(native.status, 0, native.stderr);
+    assert.equal(native.stderr, '');
     const output = JSON.parse(native.stdout);
     assert.equal(output.mode, 'dry-run');
     assert.equal(output.date, '2026-10-20');
