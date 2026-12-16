@@ -349,10 +349,7 @@ export function classifyCandidate(c: Candidate,transactions: Transaction[]){
  assert(sameSource.length<=1,'Multiple transactions for source; manual review required');
  if(sameSource.length) return {action:'existing',label,id:sameSource[0].id};
  const similar=transactions.filter(t=>t.account===c.account&&t.amount===c.amount&&dateOK(t.date)&&Math.abs(Date.parse(t.date)-Date.parse(c.date))<=3*86400000);
- if(similar.length){
-  if(c.distinctPurchaseReason) return {action:'create',label,similarIds:similar.map(t=>t.id)};
-  return {action:'review',label:c.sourceType==='manual'?null:'Actual/Review',possibleIds:similar.map(t=>t.id)};
- }
+ if(similar.length) return {action:'create',label,similarIds:similar.map(t=>t.id)};
  return {action:'create',label};
 }
 export function verifyTransaction(c: Candidate,t: Transaction): void {
