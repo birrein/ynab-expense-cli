@@ -4,7 +4,7 @@
 
 Usar exclusivamente Finanzas CLP (`5c58e53d-be34-4968-b944-f5b3b8b3b874`) y Finanzas USD (`da939d35-040a-4a5a-9309-f83aa809a1c6`). Archivo YNAB CLP/USD son referencias históricas, sin escrituras. No convertir USD a CLP ni crear transferencias cruzadas automáticamente.
 
-Servidor http://127.0.0.1:5006, Actual sync-server 26.10.0, Node 22.20.0. LaunchAgent `cl.birrein.actual-server`: inicia al entrar a macOS y reinicia tras fallo. No es servicio previo al login; el Mac debe estar encendido y disponible. No se configuró HTTPS remoto ni se deshabilitó el reposo. Datos originales en `/Users/birrein/Actual-pilot/{data,server-files,user-files}`. Logs en `~/Library/Logs/Actual/`.
+Servidor http://127.0.0.1:5006, Actual sync-server 26.10.0, Node 24.22.3 (la misma versión que el runtime diario del proyecto). LaunchAgent `cl.birrein.actual-server`: inicia al entrar a macOS y reinicia tras fallo. No es servicio previo al login; el Mac debe estar encendido y disponible. No se configuró HTTPS remoto ni se deshabilitó el reposo. Datos originales en `/Users/birrein/Actual-pilot/{data,server-files,user-files}`. Logs en `~/Library/Logs/Actual/`.
 
 El adaptador diario usa su propia dependencia `@actual-app/api` 26.10.0, fijada en `scripts/actual-runtime/package.json` y `package-lock.json`; usa dependencias instaladas en el M1 y no depende del CLI global. Finanzas CLP ya contiene las 60 migraciones que reconoce esa API. Para instalar exactamente el runtime del adaptador: activar Node 24.22.3 con nvm y ejecutar `npm ci --prefix scripts/actual-runtime --no-audit --no-fund`. Esto no actualiza el servidor Actual ni migra el presupuesto remoto. `ACTUAL_SERVER_URL` permite dirigir una comprobación a un proxy local de solo lectura; por defecto sigue siendo `http://127.0.0.1:5006`.
 
@@ -19,9 +19,19 @@ El adaptador obtiene el token desde el Llavero, servicio `actual-budget-session-
 3. Estado autoritativo: `/Users/birrein/Actual-pilot/daily/state.json`, no la memoria antigua YNAB. El inicio calcula ventanas independientes: diario hasta ayer y recuperación histórica de hasta siete días. No ampliar la ventana histórica ni reabrir diferencias antiguas aceptadas sin evidencia nueva.
 4. Si hay lease activo, no robarlo. Revisar la ejecución y comunicar el bloqueo. Tras comprobar que terminó la ejecución anterior, el operador puede cerrar su lease con `finish-run`, su ID y un reporte `{"reviewed":[],"completeSearch":false,"reason":"recuperación de ejecución interrumpida"}`; no avanza fechas. Nunca borrar locks ajenos automáticamente.
 
+Antes de aplicar reglas específicas de comercios o servicios, consulta `local-notes/actual-agent-rules.md` si está disponible.
+
+## Reglas locales de identificación y categoría
+
+Consulta `local-notes/actual-agent-rules.md` antes de aplicar una regla personal. Estas reglas orientan la identificación y la categoría; no sustituyen la evidencia de la operación. Si faltan o no resuelven el caso, no adivines comercios ni categorías: aplica el flujo habitual de verificación y Review.
+
 ## Búsqueda y evidencia
 
 Usar el conector Gmail, no el navegador. Paginar todas las búsquedas. Calcular límites epoch para los días completos America/Santiago y utilizar fecha de compra/pago del cuerpo, no fecha de recepción. Incluir correos recientes con pagos tardíos de los últimos tres días. Buscar alertas bancarias, pagos y recibos sin excluir ciegamente las etiquetas antiguas YNAB; hacer además búsqueda general para detectar remitentes no conocidos. No es necesario volver a examinar todos los correos históricos cada día.
+
+Para gastos ordinarios, sigue la regla de coincidencias de plan/apply: la igualdad de cuenta e importe en fechas cercanas es informativa por sí sola.
+
+Los avisos de costos acumulados sin evidencia de cobro no se registran como gastos; usar Actual/Ignore si el aviso no requiere otra acción. Si aparece una factura o un cargo confirmado, revisarlo por separado. No inferir un umbral por importe.
 
 Revisar Actual/Review y las notas mensuales; priorizar pendientes recientes. Cargos con cuenta, moneda, fecha e importe confirmados pueden ingresarse aunque falte categoría, explicando el motivo. Cuenta/moneda dudosa, autorización sin cobro, devolución, transferencia propia, discrepancia de importes o calendario de cuotas incierto: Review SIN alta. Los estados de cuenta son evidencia, no gastos adicionales. No duplicar boleta y alerta de un mismo pago; agrupar sus sourceIds. No registrar el total de una compra en cuotas y luego también sus cuotas.
 
@@ -153,7 +163,18 @@ La operación registra un crédito sin categoría y conserva Review. Excluye la 
 
 Preservar todas las etiquetas YNAB. No enviar, borrar, archivar ni mover mensajes ni cambiar su estado leído. Al completar la categoría, agregar Registered y retirar Review. Si falla la etiqueta, conservar ledger financiero y reintentar solo etiquetado.
 
-Actualizar el hub `Actual - Reconciliación Financisto y YNAB` y las notas `YYYY-MM Actual - Revisión gastos <mes>` en `100 Projects`. Separar filas CLP/USD, registrar ID Actual, enlaces Gmail, importe, categoría y pendientes con motivo/próximo paso. Verificar cantidades y sumas contra el ledger. Conservar documentos y movimientos ambiguos sin inventar tratamientos.
+Actualizar el hub y las notas `YYYY-MM Actual - Revisión gastos <mes>` en `100 Projects/Actual - Reconciliación Financisto y YNAB/` del vault. Las notas mensuales conservan el detalle por fecha, IDs Actual, fuentes Gmail, importes, categorías, motivo y próximo paso; el hub es un panel breve de estado y enlaces, no una segunda bitácora. Actualizar sus marcadores, resumen de pendientes únicos por transactionId, fecha de corte y última corrida. El historial anterior se conserva en `Actual - Reconciliación Financisto y YNAB - Historial.md`; no modificarlo en la rutina.
+
+### Reporte diario al usuario
+
+Incluir rango de cada ventana completada o fallida y cuatro tablas, o indicar «ninguno» en una sección vacía:
+
+1. **Ingresados y verificados**: fecha, comercio, cuenta, moneda, importe, categoría e ID Actual; mostrar partidas de splits dentro de la misma fila y contar el padre una sola vez. Incluir aquí solo altas categorizadas y verificadas; distinguir los movimientos existentes o resoluciones sin sumarlos como altas.
+2. **Ingresados sin categoría**: fecha, comercio, cuenta, moneda, importe, motivo, dato necesario e ID Actual; representan altas verificadas en Review y no se duplican en la primera tabla.
+3. **Sin ingresar**: fecha, comercio, cuenta/moneda/importe cuando se conozcan, inconsistencia o dato faltante y próximo paso; separar lo incierto de lo confirmado. No incluir facturas y recordatorios con cobro no iniciado, según las reglas anteriores.
+4. **Pendientes anteriores con cambios**: identificar el movimiento o caso, qué se resolvió o qué evidencia nueva apareció y su estado actual. No volver a contar resoluciones como altas.
+
+Informar cantidades y totales CLP y USD por separado para las altas verificadas (categorizadas y sin categoría) y por sección cuando sea posible; no sumar importes desconocidos ni mezclar monedas. Para pendientes históricos, dar cantidad y total por moneda deduplicados por transactionId cuando estén disponibles y enlazar las notas con el detalle completo; señalar si el resumen es parcial o no está verificado. Cotejar transacciones y splits con el readback de Actual y los pendientes con el estado autoritativo. Enlazar notas actualizadas y exponer bloqueos reales. Revisar Gmail no equivale a conciliar saldos bancarios.
 
 Al terminar, crear reporte privado `{"reviewed":["daily","backfill"],"completeSearch":true,"summary":"…"}` e invocar `finish-run --file /ruta/reporte.json --run-id ID`. Incluir SOLO ventanas cuya búsqueda paginada terminó y cuyos candidatos quedaron documentados (registrados, pendientes o ignorados). Si falla una ventana, omitirla; los marcadores son independientes. Cerrar una ventana significa revisada, NO saldos bancarios conciliados ni todas las categorías resueltas.
 
