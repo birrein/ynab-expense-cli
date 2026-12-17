@@ -46,4 +46,3 @@ export async function registerStatementRefund(p: StatementRefundCandidate, commi
     await d.json(dir + '/after.json', after); l = await d.requireRun(); equalStatementRefundValues(l.statementRefunds?.[p.refundSource], { status: 'pending', candidate: p, backup: dir }, 'Refund intent changed'); equalStatementRefundValues(l.cashflows?.[p.original.imported_id!], p.originalRecord, 'Original ledger changed'); l.statementRefunds![p.refundSource] = { status: 'registered', candidate: p, backup: dir, id: matches[0].id, verifiedAt: new Date().toISOString() }; await d.save(l); return { ...action, id: matches[0].id, verified: true, backup: dir };
   } finally { await api.shutdown(); }
 }
-

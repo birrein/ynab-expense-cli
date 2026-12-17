@@ -81,4 +81,3 @@ test('commit saves pending audit before ordered writes, polls, reconnects, verif
   assert.deepEqual({ status: audits.origin.status, candidate: audits.origin.candidate, backup: audits.origin.backup }, { status: 'complete', candidate, backup: '/synthetic/backup' });
   assert.match(audits.origin.verifiedAt, /^\d{4}-\d\d-\d\dT/);
 });
-
