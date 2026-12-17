@@ -48,6 +48,41 @@ test('run lease excludes concurrent runs and incomplete searches cannot advance 
   assert.equal(final.runs[0].report.pending.length,1);
  }finally{await rm(root,{recursive:true});}
 });
+
+test('finish-run with a dangling --file preserves the missing-path error and releases its lock',async t=>{
+ const fixture=await compatibilityFixture(t);
+ const state={dailyThrough:'2026-10-09',backfillThrough:'2026-08-07',activeRun:{id:'lease-id',windows:{daily:{from:'2026-10-10',to:'2026-10-10'},backfill:{from:'2026-08-08',to:'2026-08-14'}}},records:{retained:true},runs:[]};
+ const stateBytes=JSON.stringify(state);
+ await mkdir(fixture.root,{recursive:true});
+ await writeFile(join(fixture.root,'state.json'),stateBytes);
+
+ const result=fixture.run('finish-run','--run-id','lease-id','--file');
+
+ assert.equal(result.status,1);
+ assert.equal(result.stdout,'');
+ assert.equal(result.stderr,'The "path" argument must be of type string or an instance of Buffer or URL. Received undefined\n');
+ assert.equal(await readFile(join(fixture.root,'state.json'),'utf8'),stateBytes);
+ assert.deepEqual((await readdir(fixture.root)).sort(),['state.json']);
+});
+
+test('finish-run with an unknown reviewed window preserves the legacy assertion error and releases its lock',async t=>{
+ const fixture=await compatibilityFixture(t);
+ const state={dailyThrough:'2026-10-09',backfillThrough:'2026-08-07',activeRun:{id:'lease-id',windows:{daily:{from:'2026-10-10',to:'2026-10-10'},backfill:{from:'2026-08-08',to:'2026-08-14'}}},records:{retained:true},runs:[]};
+ const stateBytes=JSON.stringify(state);
+ const reportPath=join(fixture.root,'report.json');
+ await mkdir(fixture.root,{recursive:true});
+ await writeFile(join(fixture.root,'state.json'),stateBytes);
+ await writeFile(reportPath,JSON.stringify({reviewed:['madeup'],completeSearch:true}));
+
+ const result=fixture.run('finish-run','--run-id','lease-id','--file',reportPath);
+
+ assert.equal(result.status,1);
+ assert.equal(result.stdout,'');
+ assert.equal(result.stderr,"The expression evaluated to a falsy value:\n\n  assert(['daily','backfill'].includes(kind))\n\n");
+ assert.equal(await readFile(join(fixture.root,'state.json'),'utf8'),stateBytes);
+ assert.deepEqual((await readdir(fixture.root)).sort(),['report.json','state.json']);
+});
+
 test('a pending account migration blocks removal before candidate validation or connection',async()=>{
  const root=await mkdtemp(join(tmpdir(),'actual-pending-migration-'));
  try{await writeFile(root+'/state.json',JSON.stringify({activeRun:{id:'lease'},historicalAccountMigrations:{x:{status:'pending'}}}));const file=root+'/candidate.json';await writeFile(file,'{}');for(const args of [['remove','--file',file,'--run-id','lease','--commit'],['apply','--file',file,'--run-id','lease','--commit'],['adopt-budgets','--commit']]){const r=spawnSync(process.execPath,[script,...args],{encoding:'utf8',env:{...process.env,ACTUAL_DAILY_DIR:root}});assert.notEqual(r.status,0);assert.match(r.stderr,/Pending historical account migration/)}}finally{await rm(root,{recursive:true})}
@@ -103,6 +138,40 @@ async function compatibilityFixture(t) {
  const run=(...args)=>spawnSync(process.execPath,[script,...args],{encoding:'utf8',env:{ACTUAL_DAILY_DIR:root}});
  return {parent,root,run};
 }
+
+test('malformed cashflow note plan preserves the legacy CLI assertion and state',async t=>{
+ const fixture=await compatibilityFixture(t);
+ const stateBytes='{}';
+ await mkdir(fixture.root,{recursive:true});
+ await writeFile(join(fixture.root,'state.json'),stateBytes);
+ const file=join(fixture.root,'candidate.json');
+ await writeFile(file,JSON.stringify({cashflowNotesAmendment:true,currency:'EUR'}));
+
+ const result=fixture.run('plan','--file',file);
+
+ assert.equal(result.status,1);
+ assert.equal(result.stdout,'');
+ assert.equal(result.stderr,'The expression evaluated to a falsy value:\n\n  assert(BUDGETS[p.currency])\n\n');
+ assert.equal(await readFile(join(fixture.root,'state.json'),'utf8'),stateBytes);
+ assert.deepEqual((await readdir(fixture.root)).sort(),['candidate.json','state.json']);
+});
+
+test('unsupported cashflow split currency preserves the legacy CLI rejection and state',async t=>{
+ const fixture=await compatibilityFixture(t);
+ const stateBytes='{}';
+ await mkdir(fixture.root,{recursive:true});
+ await writeFile(join(fixture.root,'state.json'),stateBytes);
+ const file=join(fixture.root,'candidate.json');
+ await writeFile(file,JSON.stringify({cashflowSplitResolution:true,currency:'EUR'}));
+
+ const result=fixture.run('plan','--file',file);
+
+ assert.equal(result.status,1);
+ assert.equal(result.stdout,'');
+ assert.equal(result.stderr,"Cannot read properties of undefined (reading 'syncId')\n");
+ assert.equal(await readFile(join(fixture.root,'state.json'),'utf8'),stateBytes);
+ assert.deepEqual((await readdir(fixture.root)).sort(),['candidate.json','state.json']);
+});
 
 const commandUsage='Commands: inventory, adopt-budgets --commit, snapshot --currency CLP|USD, status, begin-run, plan --file JSON, apply --file JSON --run-id ID --commit, remove --file JSON [--run-id ID --commit], finish-run --file JSON --run-id ID';
 
@@ -163,4 +232,46 @@ test('apply without --commit fails before locking or changing scratch state',asy
  assert.equal(result.stderr,'--commit required\n');
  assert.equal(await readFile(join(fixture.root,'state.json'),'utf8'),stateBytes);
  assert.deepEqual(await readdir(fixture.root),['state.json']);
+});
+
+test('adopt-budgets without --commit preserves streams, state bytes, and releases its lock',async t=>{
+ const fixture=await compatibilityFixture(t);
+ const stateBytes='{"marker":"unchanged"}';
+ await mkdir(fixture.root,{recursive:true});
+ await writeFile(join(fixture.root,'state.json'),stateBytes);
+ const result=fixture.run('adopt-budgets');
+ assert.equal(result.status,1);
+ assert.equal(result.stdout,'');
+ assert.equal(result.stderr,'--commit required\n');
+ assert.equal(await readFile(join(fixture.root,'state.json'),'utf8'),stateBytes);
+ assert.deepEqual(await readdir(fixture.root),['state.json']);
+});
+
+
+test('finish-run rolls back a valid window when a later reviewed window is invalid', async t => {
+  const fixture = await compatibilityFixture(t);
+  const statePath = join(fixture.root, 'state.json');
+  const reportPath = join(fixture.root, 'report.json');
+  const state = JSON.stringify({
+    dailyThrough: '2024-02-28',
+    backfillThrough: '2024-02-20',
+    activeRun: {
+      id: 'lease-id',
+      windows: { daily: { from: '2024-02-29', to: '2024-02-29' }, backfill: null },
+    },
+    records: { retained: true },
+    runs: [],
+  });
+  const report = JSON.stringify({ reviewed: ['daily', 42], completeSearch: true });
+  await mkdir(fixture.root, { recursive: true });
+  await writeFile(statePath, state);
+  await writeFile(reportPath, report);
+  const result = fixture.run('finish-run', '--run-id', 'lease-id', '--file', reportPath);
+  assert.equal(result.status, 1);
+  assert.equal(result.stdout, '');
+  assert.equal(result.stderr,
+    "The expression evaluated to a falsy value:\n\n  assert(['daily','backfill'].includes(kind))\n\n");
+  assert.equal(await readFile(statePath, 'utf8'), state);
+  assert.equal(await readFile(reportPath, 'utf8'), report);
+  assert.deepEqual((await readdir(fixture.root)).sort(), ['report.json', 'state.json']);
 });

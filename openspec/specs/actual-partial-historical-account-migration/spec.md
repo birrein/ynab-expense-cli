@@ -1,5 +1,7 @@
 # actual-partial-historical-account-migration Specification
 
+> Historical specification: the operation was retired in `123b8d7`. The requirements below describe the former operation, not an available command. Existing audit records and pending-source protections remain in place.
+
 ## Purpose
 Integrate a verified portion of a historical card account into its principal account while preserving unresolved rows and prior evidence.
 

@@ -1,5 +1,5 @@
-import { nextWindows } from '../../actual-daily-policy.mjs';
-import type { DailyState, DailyWindows } from '../../actual-daily-policy.mjs';
+import { nextWindows } from '../domain/daily-windows.ts';
+import type { DailyState, DailyWindows } from '../domain/daily-policy.ts';
 
 export interface StateReader {
   read(): Promise<DailyState>;
@@ -7,6 +7,8 @@ export interface StateReader {
 
 export interface CalendarClock {
   today(): string;
+  startedAt(): string;
+  finishedAt(): string;
 }
 
 export interface StatusResult {

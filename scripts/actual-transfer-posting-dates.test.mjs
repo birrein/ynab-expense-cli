@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {classifyPostingDates, correctPostingDates} from './actual-transfer-posting-dates.mjs';
+import {classifyPostingDates} from './actual-runtime/domain/transfer-posting-date-policy.ts';
+import {correctPostingDates} from './actual-runtime/adapters/transfer-posting-date-adapter.ts';
 
 const origin={id:'origin',account:'checking',date:'2024-12-02',amount:-150000000,payee:'to-card',transfer_id:'destination',notes:null};
 const destination={id:'destination',account:'card',date:'2024-12-02',amount:150000000,payee:'to-checking',transfer_id:'origin',notes:null};
@@ -42,7 +43,7 @@ test('requires an exact completed prior audit and explicit link',()=>{
 });
 
 test('old correction retry verifies only a completed exact linked successor',async()=>{
- const {classifyTransferDate}=await import('./actual-transfer-date.mjs');
+ const {classifyTransferDate}=await import('./actual-runtime/domain/transfer-date-policy.ts');
  const after=copy(snapshot);after.transactions[1].date=linkedCandidate.destinationDate;
  const l=priorLedger();l.transferPostingDateCorrections={origin:{status:'complete',candidate:copy(linkedCandidate),planHash:'a'.repeat(64),backup:'/new-backup'}};
  assert.equal(classifyTransferDate(priorCandidate,after,l).action,'existing');
@@ -51,7 +52,7 @@ test('old correction retry verifies only a completed exact linked successor',asy
 });
 
 test('linked application preserves the prior audit and both retries are read only',async()=>{
- const {classifyTransferDate}=await import('./actual-transfer-date.mjs');
+ const {classifyTransferDate}=await import('./actual-runtime/domain/transfer-date-policy.ts');
  const h=harness(false,priorLedger());const plan=await correctPostingDates(linkedCandidate,false,h.d);h.d.expectedPlan=plan.planHash;
  assert((await correctPostingDates(linkedCandidate,true,h.d)).verified);
  assert.deepEqual(h.ledger.transferDateCorrections.origin,priorAudit);
@@ -60,7 +61,7 @@ test('linked application preserves the prior audit and both retries are read onl
 });
 
 test('linked interruption retains the old audit and cannot be verified as complete',async()=>{
- const {classifyTransferDate}=await import('./actual-transfer-date.mjs');
+ const {classifyTransferDate}=await import('./actual-runtime/domain/transfer-date-policy.ts');
  const h=harness(true,priorLedger());h.d.expectedPlan=(await correctPostingDates(linkedCandidate,false,h.d)).planHash;
  await assert.rejects(correctPostingDates(linkedCandidate,true,h.d),/interrupted/);
  assert.deepEqual(h.ledger.transferDateCorrections.origin,priorAudit);

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { classifyHistoricalCategory, amendHistoricalCategory } from './actual-historical-category.mjs';
+import { classifyHistoricalCategory, amendHistoricalCategory } from './actual-runtime/application/historical-category-operations.ts';
 const p={transactionHistoricalCategoryAmendment:true,currency:'CLP',transactionId:'t',account:'a',payeeId:null,date:'2025-05-12',amount:-500000,oldCategory:'old',newCategory:'new',importedId:null,oldNotes:'no se qué es',evidence:'User authorized correction based on bank statement'};
 const tx={id:'t',account:'a',payee:null,date:p.date,amount:p.amount,category:'old',imported_id:null,notes:p.oldNotes};
 const snapshot=()=>({transactions:[structuredClone(tx)],accounts:[{id:'a',closed:false,offbudget:false}],categories:[{id:'old',hidden:false},{id:'new',hidden:false,is_income:false}],payees:[],balances:{a:-500000}});

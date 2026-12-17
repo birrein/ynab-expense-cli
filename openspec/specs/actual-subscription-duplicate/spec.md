@@ -1,5 +1,7 @@
 # actual-subscription-duplicate Specification
 
+> Historical specification: the operation was retired in `123b8d7`. The requirements below describe the former operation, not an available command. Existing audit records and pending-source protections remain in place.
+
 ## Purpose
 Remove an independently verified duplicate subscription entry while retaining the recorded bank charge and its evidence.
 

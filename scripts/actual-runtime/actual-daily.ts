@@ -1,12 +1,29 @@
 #!/usr/bin/env node
-import { dispatchCommand } from './actual-daily-dispatcher.ts';
+import { createAdministrativeCommandHandlers, createFinancialCommandHandlers, dispatchCommand } from './actual-daily-dispatcher.ts';
 import { getStatus } from './application/get-status.ts';
-import { createDailyStateReader, dailyStatePath } from './adapters/daily-state-reader.ts';
+import { createDailyStateReader, dailyReportReader, dailyStatePath, dailyWriteLock } from './adapters/daily-state-reader.ts';
 import { santiagoCalendarClock } from './adapters/santiago-calendar-clock.ts';
-import { cleanupTemporaryClients, commandHandlers } from '../actual-daily-operations.mjs';
+import { administrativeCommandOperations, cleanupTemporaryClients, commandHandlers, financialCommandOperations } from './daily-operations.ts';
 
 const handlers = {
   ...commandHandlers,
+  ...createAdministrativeCommandHandlers({ lock: dailyWriteLock, operations: administrativeCommandOperations }),
+  ...createFinancialCommandHandlers({ candidateReader: dailyReportReader, lock: dailyWriteLock, operations: financialCommandOperations }),
+  'begin-run': async () => {
+    const [{ beginRun }, { dailyStateStore, dailyWriteLock }, { leaseIdGenerator }] = await Promise.all([
+      import('./application/begin-run.ts'),
+      import('./adapters/daily-state-reader.ts'),
+      import('./adapters/lease-id-generator.ts'),
+    ]);
+    return beginRun({ stateStore: dailyStateStore, lock: dailyWriteLock, clock: santiagoCalendarClock, idGenerator: leaseIdGenerator });
+  },
+  'finish-run': async (args: readonly string[]) => {
+    const [{ finishRun }, { dailyStateStore, dailyWriteLock, dailyReportReader }] = await Promise.all([
+      import('./application/finish-run.ts'),
+      import('./adapters/daily-state-reader.ts'),
+    ]);
+    return finishRun({ args, stateStore: dailyStateStore, lock: dailyWriteLock, reportReader: dailyReportReader, clock: santiagoCalendarClock });
+  },
   status: () => getStatus({
     stateReader: createDailyStateReader(dailyStatePath),
     clock: santiagoCalendarClock,

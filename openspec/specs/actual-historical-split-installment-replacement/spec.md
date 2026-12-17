@@ -1,5 +1,7 @@
 # actual-historical-split-installment-replacement Specification
 
+> Historical specification: the operation was retired in `123b8d7`. The requirements below describe the former operation, not an available command. Existing audit records and pending-source protections remain in place.
+
 ## Purpose
 Replace a historical split purchase total with its billed card installments while preserving item-level totals and other financial records.
 

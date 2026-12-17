@@ -1,5 +1,7 @@
 # actual-fx-historical-expense-deduplication Specification
 
+> Historical specification: the operation was retired in `123b8d7`. The requirements below describe the former operation, not an available command. Existing audit records and pending-source protections remain in place.
+
 ## Purpose
 Preserve the bank-verified charge while removing a separately evidenced historical estimate of the same foreign-currency purchase.
 

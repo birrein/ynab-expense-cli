@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { classifyHistoricalTag, amendHistoricalTag } from './actual-historical-tags.mjs';
+import { classifyHistoricalTag, amendHistoricalTag } from './actual-runtime/application/historical-tag-operations.ts';
 function fixture(){
  const p={transactionHistoricalTagAmendment:true,currency:'CLP',transactionId:'tx',account:'acct',payeeId:'payee',date:'2025-12-19',amount:-5951800,category:'cycle',importedId:null,oldNotes:'L’Etape 1/3 #cuotas',tag:'#Valdivia2026',evidence:'Explicit user request'};
  const t={id:'tx',account:p.account,payee:p.payeeId,date:p.date,amount:p.amount,category:p.category,imported_id:null,notes:p.oldNotes,is_parent:false,is_child:false,transfer_id:null,subtransactions:[]};

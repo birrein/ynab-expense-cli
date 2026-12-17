@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtemp,mkdir,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';import {join} from 'node:path';
 import * as api from './actual-runtime/node_modules/@actual-app/api/dist/index.js';
-import {correctPostingDates} from './actual-transfer-posting-dates.mjs';
+import {correctPostingDates} from './actual-runtime/adapters/transfer-posting-date-adapter.ts';
 
 for(const mode of ['different','later','manual','receipt','early'])test(`official API retains ${mode} posting dates and reciprocal IDs after independent reopen`,async()=>{
  const root=await mkdtemp(join(tmpdir(),'actual-posting-dates-'));let ledger={};

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import * as existing from './actual-split-account.mjs';
+import * as existing from './actual-runtime/application/historical-account-operations.ts';
 
 const tx={id:'test-id',account:'old',date:'2026-01-09',amount:-620000,is_parent:false,is_child:false,transfer_id:null,reconciled:false,cleared:false,schedule:null,imported_id:null,payee:null,category:'alcohol',notes:'Chelas',subtransactions:[]};
 const candidate={historicalSimpleAccountCorrection:true,currency:'CLP',oldTransaction:tx,targetAccount:'new',receiptUrl:'https://mail.google.com/mail/u/0/#all/19ba59d24c3fcd6d',oldStatementId:'oldstatement1',targetStatementId:'newstatement1',evidence:'Source statement does not show the charge; destination statement and bank notice match.'};

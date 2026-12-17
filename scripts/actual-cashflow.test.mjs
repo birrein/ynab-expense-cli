@@ -1,4 +1,5 @@
-import test from 'node:test';import assert from 'node:assert/strict';import {classifyCashflow,cashflow} from './actual-cashflow.mjs';
+import test from 'node:test';import assert from 'node:assert/strict';import {classifyCashflow} from './actual-runtime/domain/cashflow-policy.ts';import {cashflow as registerCashflow} from './actual-runtime/application/cashflow-operations.ts';import {createCashflowAdapter} from './actual-runtime/adapters/cashflow-adapter.ts';
+const cashflow=(candidate,commit,ctx)=>registerCashflow(candidate,commit,createCashflowAdapter(ctx));
 const base={cashflow:true,type:'transfer',currency:'CLP',account:'a',destination:'b',date:'2026-09-01',amount:-50000,sourceId:'bank:ABC123',sourceIds:['abc'],evidence:'Bank origin',counterpartyEvidence:'Bank destination',notes:'Own transfer'};
 const snap=()=>({accounts:[{id:'a',closed:false,offbudget:false},{id:'b',closed:false,offbudget:false}],payees:[{id:'pb',transfer_acct:'b'},{id:'pa',transfer_acct:'a'}],categories:[{id:'income',is_income:true}],transactions:[]});
 test('previews a verified native transfer',()=>assert.equal(classifyCashflow(base,snap()).action,'create'));
@@ -68,6 +69,7 @@ const legacyRows=()=>{const s=snap();s.payees.push({id:'xbox',name:'Microsoft'},
 test('separate statement row can coexist with exact different-merchant legacy transaction and prior receipt',()=>{const {s,c}=legacyRows();assert.equal(classifyCashflow(c,s).action,'create')});
 test('legacy statement exception fails closed for stale or insufficient evidence',()=>{for(const mutate of [({c})=>c.distinctLegacyStatementExpense.statementFileId='other',({c})=>c.distinctLegacyStatementExpense.existingReceiptId='',({c})=>c.distinctLegacyStatementExpense.evidence='',({c})=>c.distinctLegacyStatementExpense.newStatementDescriptor='Microsoft Store',({s})=>s.transactions[0].notes='changed',({s,c})=>{s.transactions[0].date=c.date;c.distinctLegacyStatementExpense.existingTransaction.date=c.date},({s,c})=>{s.transactions[0].payee='meli';c.distinctLegacyStatementExpense.existingTransaction.payee='meli'},({s,c})=>{s.transactions[0].imported_id='bank:existing';c.distinctLegacyStatementExpense.existingTransaction.imported_id='bank:existing'},({s})=>s.transactions.push({...s.transactions[0],id:'extra'})]){const x=legacyRows();mutate(x);assert.equal(classifyCashflow(x.c,x.s).action,'review')}});
 test('legacy statement retry independently verifies exact prior and existing new transaction',()=>{const {s,c}=legacyRows();s.transactions.push({id:'new',account:'a',date:c.date,amount:c.amount,payee:'meli',category:'media',imported_id:c.sourceId,notes:'Meli subscription\nhttps://drive.google.com/file/d/statement1/view\nsource=bank:melimas:20250917'});assert.equal(classifyCashflow(c,s).action,'existing')});
+test('legacy statement classifier preserves its exact final match coverage result',()=>{const {s,c}=legacyRows();assert.deepEqual(classifyCashflow(c,s),{action:'create',payeeAction:'existing'});s.transactions.push({...s.transactions[0],id:'extra',date:c.date});assert.deepEqual(classifyCashflow(c,s),{action:'review',reason:'Legacy statement expense does not cover all matches'})});
 
 const annotatedLegacy=()=>{
  const s=snap();s.payees.push({id:'shop',name:'Shop'});s.categories.push({id:'food',is_income:false});
@@ -77,6 +79,7 @@ const annotatedLegacy=()=>{
 };
 test('separate statement row accepts exact annotated legacy match without fabricated receipt',()=>{const {s,c}=annotatedLegacy();assert.equal(classifyCashflow(c,s).action,'create')});
 test('annotated legacy exception rejects stale identity, missing notes, same merchant, incomplete rows and additional matches',()=>{for(const mutate of [({c})=>c.distinctAnnotatedLegacyRows.statementFileId='other',({c})=>c.distinctAnnotatedLegacyRows.evidence='',({c})=>c.distinctAnnotatedLegacyRows.existingStatementDate='2025-12-08',({c})=>c.distinctAnnotatedLegacyRows.newStatementDescriptor='Seven Eleven',({s,c})=>{s.transactions[0].notes='';c.distinctAnnotatedLegacyRows.existingTransaction.notes=''},({s})=>s.transactions[0].notes='changed',({s,c})=>{s.transactions[0].date=c.date;c.distinctAnnotatedLegacyRows.existingTransaction.date=c.date},({s,c})=>{s.transactions[0].imported_id='bank:prior';c.distinctAnnotatedLegacyRows.existingTransaction.imported_id='bank:prior'},({s,c})=>{s.transactions[0].payee='shop';c.distinctAnnotatedLegacyRows.existingTransaction.payee='shop'},({s})=>s.transactions.push({...s.transactions[0],id:'extra'}),({c})=>c.distinctStatementExpense={existingId:'old'}]){const x=annotatedLegacy();mutate(x);assert.equal(classifyCashflow(x.c,x.s).action,'review')}});
+test('annotated legacy public classifier keeps exact evidence reasons and final match coverage',()=>{const {s,c}=annotatedLegacy();assert.deepEqual(classifyCashflow(c,s),{action:'create',payeeAction:'existing',label:'Actual/Review'});c.distinctAnnotatedLegacyRows.evidence='';assert.deepEqual(classifyCashflow(c,s),{action:'review',reason:'Invalid annotated legacy statement evidence'});const x=annotatedLegacy();x.s.transactions.push({...x.s.transactions[0],id:'extra'});assert.deepEqual(classifyCashflow(x.c,x.s),{action:'review',reason:'Annotated legacy rows do not cover all matches'})});
 
 const verifiedRows=()=>{
  const s=snap();s.payees.push({id:'one',name:'Ricuras de San Diego'},{id:'two',name:'Rene Moragues'},{id:'shop',name:'Sumup * Los Campos Spa'});s.categories.push({id:'food',is_income:false});
@@ -88,6 +91,7 @@ const verifiedRows=()=>{
 };
 test('multiple independently verified statement rows admit one distinct uncategorized purchase',()=>{const {s,c,l}=verifiedRows();assert.equal(classifyCashflow(c,s,l).action,'create')});
 test('verified statement matches fail closed for stale or incomplete evidence',()=>{for(const mutate of [({c})=>c.distinctVerifiedStatementMatches.statementFileId='bad',({c})=>c.distinctVerifiedStatementMatches.matches.pop(),({c})=>c.distinctVerifiedStatementMatches.matches[0].statementDescriptor='Rene Moragues',({c})=>c.distinctVerifiedStatementMatches.newStatementDescriptor='other',({l})=>delete l.cashflows['bank:old1'],({l})=>l.cashflows['bank:old1'].status='superseded-duplicate',({l})=>l.cashflows['bank:old1'].driveFileIds=[],({s})=>s.transactions[0].notes='changed',({s})=>s.transactions.push({...s.transactions[0],id:'extra'}),({s,c,l})=>{s.transactions[0].date=c.date;c.distinctVerifiedStatementMatches.matches[0].transaction.date=c.date;l.cashflows['bank:old1'].date=c.date},({c})=>c.distinctAnnotatedLegacyRows={}]){const x=verifiedRows();mutate(x);assert.equal(classifyCashflow(x.c,x.s,x.l).action,'review')}});
+test('verified statement classifier preserves final exact match coverage and review result',()=>{const {s,c,l}=verifiedRows();assert.deepEqual(classifyCashflow(c,s,l),{action:'create',payeeAction:'existing',label:'Actual/Review'});s.transactions.push({...s.transactions[0],id:'extra'});assert.deepEqual(classifyCashflow(c,s,l),{action:'review',reason:'Verified statement rows do not cover all matches'})});
 
 const sameDayVerified=()=>{
  const {s,c,l}=verifiedRows();delete c.distinctVerifiedStatementMatches;s.transactions=[s.transactions[0]];
@@ -113,6 +117,7 @@ test('same-day exception fails closed on source, prior, merchant, date and confl
  ({c})=>c.distinctStatementRows={},
  ({c})=>c.categoryReason='',
 ]){const x=sameDayVerified();mutate(x);assert.equal(classifyCashflow(x.c,x.s,x.l).action,'review')}});
+test('same-day classifier preserves final exact match coverage and review result',()=>{const {s,c,l}=sameDayVerified();assert.deepEqual(classifyCashflow(c,s,l),{action:'create',payeeAction:'create',label:'Actual/Review'});s.transactions.push({...s.transactions[0],id:'extra'});assert.deepEqual(classifyCashflow(c,s,l),{action:'review',reason:'Same-day statement evidence does not cover all matches'})});
 
 const identicalRows=()=>{
  const s=snap();s.payees.push({id:'shop',name:'Shop'});const source='bank:test:row1of2';
@@ -148,6 +153,15 @@ const expenseSnap=()=>{const s=snap();s.categories.push({id:'expense',is_income:
 test('preview shows creation of an absent exact merchant',()=>assert.equal(classifyCashflow(expense(),expenseSnap()).payeeAction,'create'));
 test('preview rejects case and whitespace-equivalent merchants and transfer-name collisions',()=>{for(const p of [{id:'x',name:' new merchant '},{id:'x',name:'NEW MERCHANT'},{id:'x',name:'New Merchant',transfer_acct:'b'}]){const s=expenseSnap();s.payees.push(p);assert.equal(classifyCashflow(expense(),s).action,'review')}});
 test('preview reuses one exact ordinary payee',()=>{const s=expenseSnap();s.payees.push({id:'x',name:'New Merchant'});assert.equal(classifyCashflow(expense(),s).payeeAction,'existing')});
+test('common validation preserves exact rejection precedence, normalized payee rejection, and transfer result shape',()=>{
+ assert.deepEqual(classifyCashflow({...base,type:'',sourceId:'bad',unexpected:true},snap()),{action:'review',reason:'Mixed or unknown fields'});
+ assert.deepEqual(classifyCashflow({...base,type:'',sourceId:'bad'},snap()),{action:'review',reason:'Missing type'});
+ const c=expense(),s=expenseSnap();s.payees.push({id:'normalized',name:'ＮＥＷ　ＭＥＲＣＨＡＮＴ'});
+ assert.deepEqual(classifyCashflow(c,s),{action:'review',reason:'Ambiguous payee name'});
+ const transfer=classifyCashflow(base,snap());assert.deepEqual(transfer,{action:'create'});assert.equal(Object.hasOwn(transfer,'payeeAction'),false);
+ assert.throws(()=>classifyCashflow(null,snap()),TypeError);
+ assert.throws(()=>classifyCashflow(base,null),TypeError);
+});
 
 function harness({failFirstPost=false,mutateOnBackup=false}={}){
  const state=expenseSnap(),lease={};let created=0,posts=0,backups=0;
@@ -222,6 +236,13 @@ const verifiedLinePayment=()=>{
  const l={cashflows:{'bank:prior-line':{type:'transfer',id:old.id,counterpartId:leg.id,currency:'CLP',account:'bank',destination:'line',date:old.date,amount:old.amount,status:'registered',driveFileIds:[stmt],verifiedAt:'2026-01-01'}}};return{s,c,l};
 };
 test('verified earlier same-line repayment can be distinguished from a separate statement row',()=>{const {s,c,l}=verifiedLinePayment();assert.equal(classifyCashflow(c,s,l).action,'create')});
+test('verified line payment keeps the three ordered public rejection reasons',()=>{
+ for(const [mutate,reason] of [
+  [({c})=>c.distinctVerifiedLinePayment.statementFileId='bad','Invalid verified line payment evidence'],
+  [({s})=>s.transactions[0].amount++,'Conflicting verified line payment'],
+  [({l})=>delete l.cashflows['bank:prior-line'],'Unverified prior line payment'],
+ ]){const x=verifiedLinePayment();mutate(x);assert.deepEqual(classifyCashflow(x.c,x.s,x.l),{action:'review',reason})}
+});
 test('verified same-line repayment exception rejects stale, incomplete or conflicting evidence',()=>{
  for(const mutate of [
   ({c})=>c.distinctVerifiedLinePayment.statementFileId='bad',
@@ -336,4 +357,26 @@ test('verified same-origin transfer preserves prior pair, audits and retries wit
  const api={sync:async()=>{},shutdown:async()=>{},addTransactions:async(account,rows)=>{events.push('write');const row=rows[0],id='new-origin',other='new-destination';state.transactions.push({id,account,...row,transfer_id:other},{id:other,account:c.destination,date:c.date,amount:-c.amount,payee:'pa',category:null,transfer_id:id});state.balances[account]+=c.amount;state.balances[c.destination]-=c.amount},getTransactions:async()=>structuredClone(state.transactions)};
  const ctx={budgets:{CLP:{syncId:'budget'}},connect:async()=>({api}),snapshot:async()=>structuredClone(state),backup:async()=>{events.push('backup');return '/backup'},requireRun:async()=>l,readState:async()=>l,save:async()=>{},json:async()=>{},equal:(a,b,m)=>assert.deepEqual(a,b,m)};
  assert.equal((await cashflow(c,true,ctx)).verified,true);assert.deepEqual(state.transactions.slice(0,2),s.transactions);assert.deepEqual(l.cashflows[c.sourceId].distinctSameOriginTransfer,c.distinctSameOriginTransfer);assert.equal((await cashflow(c,true,ctx)).action,'existing');assert.deepEqual(events,['backup','write']);
+});
+
+test('identical statement evidence preserves all eight rejection reasons in order through the classifier',()=>{
+ const cases=[
+  [({c})=>c.distinctIdenticalStatementRows.rowCount=3,'Invalid identical statement rows evidence'],
+  [({c})=>c.distinctIdenticalStatementRows.accounting.extra=1,'Invalid statement accounting'],
+  [({c})=>c.distinctIdenticalStatementRows.accounting.currentBill+=1001,'Statement totals do not corroborate two rows'],
+  [({s})=>s.transactions[0].amount++,'Conflicting identical statement row'],
+  [({l})=>delete l.cashflows['bank:test:row1of2'],'Unverified identical statement row'],
+  [({c})=>c.distinctIdenticalStatementRows.otherMerchant=null,'Invalid other merchant evidence'],
+  [({c})=>c.distinctIdenticalStatementRows.otherMerchant.priorMerchant='Shop','Conflicting other merchant row'],
+  [({l})=>l.cashflows['bank:transit'].status='pending','Unverified other merchant row'],
+ ];
+ for(const [mutate,reason] of cases){const x=identicalRowsWithOtherMerchant();mutate(x);assert.deepEqual(classifyCashflow(x.c,x.s,x.l),{action:'review',reason})}
+ const x=identicalRows();x.c.distinctIdenticalStatementRows.otherMerchant=false;
+ assert.deepEqual(classifyCashflow(x.c,x.s,x.l),{action:'review',reason:'Invalid other merchant evidence'});
+});
+
+test('identical statement final coverage and categorized or uncategorized review label remain classifier responsibilities',()=>{
+ for(const category of ['travel',null]){const x=identicalRows();x.c.category=category;x.c.categoryReason=category?undefined:'Items unknown';if(category)x.s.categories.push({id:category,is_income:false});const result=classifyCashflow(x.c,x.s,x.l);assert.deepEqual(result,category?{action:'create',payeeAction:'existing'}:{action:'create',payeeAction:'existing',label:'Actual/Review'})}
+ const x=identicalRows();x.s.transactions.push({id:'extra',account:x.c.account,date:x.c.date,amount:x.c.amount});
+ assert.deepEqual(classifyCashflow(x.c,x.s,x.l),{action:'review',reason:'Identical statement rows do not cover all matches'});
 });

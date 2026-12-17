@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { classifyInvestmentFx, recordInvestmentFx } from './actual-investment-fx.mjs';
+import { classifyInvestmentFx, recordInvestmentFx } from './actual-runtime/application/investment-fx-operations.ts';
 
 const p = {
   investmentFxConversion: true,

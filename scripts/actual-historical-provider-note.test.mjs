@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {classifyHistoricalProviderNote,amendHistoricalProviderNote} from './actual-historical-provider-note.mjs';
+import {classifyHistoricalProviderNote,amendHistoricalProviderNote} from './actual-runtime/application/historical-provider-note-operations.ts';
 
 const old={id:'tx',account:'account',date:'2025-09-08',amount:-918100,payee:'github',category:'subs',notes:'Github Copilot 10USD',imported_id:null,is_parent:false,is_child:false,parent_id:null,transfer_id:null,subtransactions:[],reconciled:false,cleared:false,schedule:null};
 const candidate={historicalProviderNote:true,currency:'CLP',oldTransaction:old,oldText:'10USD',newText:'USD 9,33',statementId:'statement_123',providerReceiptId:'receipt_123',evidence:'Operator read the bank statement and provider receipt and matched the transaction.'};

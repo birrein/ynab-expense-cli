@@ -1,5 +1,7 @@
 # actual-historical-expense-deduplication Specification
 
+> Historical specification: the operation was retired in `123b8d7`. The requirements below describe the former operation, not an available command. Existing audit records and pending-source protections remain in place.
+
 ## Purpose
 Preserve a bank-backed expense and retire its independently evidenced duplicate without losing source audit or affecting other budget records.
 

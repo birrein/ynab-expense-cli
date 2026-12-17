@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { classifyAggregateReplacement, replaceAggregateTransfer } from './actual-aggregate-replacement.mjs';
+import { classifyAggregateReplacement, replaceAggregateTransfer } from './actual-runtime/application/aggregate-replacement-operations.ts';
 
 const row=(id,account,amount,payee,transfer_id)=>({id,account,date:'2024-06-04',amount,payee,transfer_id,category:null,notes:null,imported_id:null,cleared:false,reconciled:false,is_parent:false,is_child:false,parent_id:null,subtransactions:[],schedule:null});
 const origin=row('orig','a',-4000000,'to-b','leg');

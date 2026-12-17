@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {classifyHeldRefund,reconstructHeldRefund} from './actual-marketplace-held-refund.mjs';
+import {createMarketplaceHeldRefundPolicy} from './actual-runtime/domain/marketplace-held-refund-policy.ts';
+import {BUDGETS} from './actual-runtime/domain/daily-policy.ts';
+import {reconstructMarketplaceHeldRefund} from './actual-runtime/application/marketplace-held-refund-operations.ts';
+import {createMarketplaceHeldRefundAdapter} from './actual-runtime/adapters/marketplace-held-refund-adapter.ts';
 
 const fee=(id,date,amount,source)=>({id,account:'wallet',date,amount,payee:'merchant',category:null,imported_id:source,notes:`source=${source}`,is_parent:false,is_child:false,parent_id:null,subtransactions:[],transfer_id:null,reconciled:false,schedule:null,tombstone:false});
 const fees=[fee('fee1','2024-11-05',-420000,'bank:shipping'),fee('fee2','2024-11-09',-700000,'bank:mediation')];
@@ -10,6 +13,8 @@ const snapshot={accounts:[{id:'wallet',name:'Wallet',offbudget:false,closed:fals
 const candidate={marketplaceHeldRefund:true,currency:'CLP',wallet:'wallet',holdingName:'Marketplace fondos retenidos - historico',incomeCategoryName:'Ajustes de ventas canceladas',incomeGroup:'income-group',payee:'merchant',reference:'claim12345',reportId:'report12345',claimFileId:'claim123456',statementIds:['statement01','statement02','statement03'],fees:fees.map(t=>({transaction:t,record:record(t)})),sale:{date:'2024-11-05',amount:4250000,sourceId:'bank:sale'},hold:{date:'2024-11-09',releaseDate:'2024-11-11',amount:3830000,sourceId:'bank:hold',releaseSourceId:'bank:release'},settlements:[{date:'2024-11-11',amount:-470000,sourceId:'bank:settle1'},{date:'2024-11-11',amount:750000,sourceId:'bank:settle2'},{date:'2024-11-11',amount:-750000,sourceId:'bank:settle3'},{date:'2024-11-11',amount:-3780000,sourceId:'bank:settle4'}],checks:[{date:'2024-11-05',balance:0},{date:'2024-11-10',balance:470000},{date:'2024-11-11',balance:50000}],evidence:'Provider claim and reports independently checked against the account statements.',reportingEvidence:'Income and reversals use the same category and reports require signed aggregation.'};
 const widgets=[{id:'income-widget',type:'summary-card',meta:{name:'Income',conditionsOp:'and',conditions:[{field:'amount',op:'gt',value:0},{field:'transfer',op:'is',value:false}]}},{id:'expense-widget',type:'summary-card',meta:{name:'Expenses',conditionsOp:'and',conditions:[{field:'amount',op:'lt',value:0},{field:'transfer',op:'is',value:false}]}},{id:'spending-widget',type:'spending-card',meta:{conditionsOp:'and',conditions:[]}},{id:'net-widget',type:'net-worth-card',meta:null}];
 const clone=x=>structuredClone(x);
+const {classify:classifyHeldRefund}=createMarketplaceHeldRefundPolicy(Object.keys(BUDGETS));
+const reconstructHeldRefund=(p,commit,d)=>reconstructMarketplaceHeldRefund(p,commit,createMarketplaceHeldRefundAdapter({...d,budgets:BUDGETS}));
 
 test('previews a balanced evidence-backed canceled sale without writes',()=>{
  const p=classifyHeldRefund(candidate,snapshot,ledger,widgets);
@@ -32,6 +37,23 @@ test('rejects source reuse, pending audit and incomplete supporting sources',()=
 test('accepts verified existing charges backed by different reviewed evidence files',()=>{
  const c=clone(candidate),l=clone(ledger); c.fees[1].record.driveFileIds=['statement02'];l.cashflows['bank:mediation']=c.fees[1].record;
  assert.equal(classifyHeldRefund(c,snapshot,l,widgets).action,'reconstruct');
+});
+
+test('preserves the exact rejected fee transaction diagnostic without changing fixtures',()=>{
+ const cases=[
+  c=>{c.fees[1]=clone(c.fees[0]);},
+  c=>{delete c.fees[0].transaction.id;},
+  c=>{c.fees[0].transaction=null;},
+ ];
+ for(const mutate of cases){
+  const c=clone(candidate),s=clone(snapshot),l=clone(ledger),ws=clone(widgets);mutate(c);
+  const before=clone({candidate:c,snapshot:s,ledger:l,widgets:ws});
+  assert.throws(()=>classifyHeldRefund(c,s,l,ws),error=>{
+   assert.equal(error.message,'The expression evaluated to a falsy value:\n\n  assert(t?.id&&!feeIds.has(t.id))\n');
+   return true;
+  });
+  assert.deepEqual({candidate:c,snapshot:s,ledger:l,widgets:ws},before);
+ }
 });
 
 function harness({failAt=0,mutateAfterBackup=false,mutateWidgetAfterBackup=false}={}){
@@ -61,7 +83,7 @@ test('revalidates the budget after backup before writing',async()=>{
 });
 
 test('all pending and completed reconstruction sources remain reserved against other operations',async()=>{
- const {heldRefundSourceConflict}=await import('./actual-marketplace-held-refund.mjs');
+ const {heldRefundSourceConflict}=await import('./actual-runtime/domain/marketplace-held-refund-policy.ts');
  for(const status of ['pending','complete']){
   const l={marketplaceHeldRefunds:{claim12345:{status,candidate}}};
   assert.equal(heldRefundSourceConflict({sourceId:candidate.sale.sourceId},l),true);
@@ -127,7 +149,7 @@ test('does not close the temporary account after a corrupt independent readback'
 });
 
 test('a pending partial reconstruction blocks unrelated writes to the same wallet',async()=>{
- const {heldRefundSourceConflict}=await import('./actual-marketplace-held-refund.mjs');
+ const {heldRefundSourceConflict}=await import('./actual-runtime/domain/marketplace-held-refund-policy.ts');
  const pending={marketplaceHeldRefunds:{claim12345:{status:'pending',candidate}}};
  assert.equal(heldRefundSourceConflict({account:'wallet',sourceId:'bank:other'},pending),true);
  assert.equal(heldRefundSourceConflict({oldTransaction:{account:'wallet'}},pending),true);

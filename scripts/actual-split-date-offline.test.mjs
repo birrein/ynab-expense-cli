@@ -4,7 +4,7 @@ import {mkdtemp,mkdir,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import * as api from './actual-runtime/node_modules/@actual-app/api/dist/index.js';
-import {correctSplitDate} from './actual-split-date.mjs';
+import {correctSplitDate} from './actual-runtime/application/historical-split-date-operations.ts';
 
 for(const cleared of [true,false])test(`official Actual API corrects a split date preserving cleared=${cleared}`,async()=>{
  const tmp=await mkdtemp(join(tmpdir(),'actual-split-date-'));let ledger={};

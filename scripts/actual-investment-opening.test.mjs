@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { classifyInvestmentOpening, investmentOpening } from './actual-investment-opening.mjs';
+import { classifyInvestmentOpening, investmentOpening } from './actual-runtime/application/investment-opening-operations.ts';
 
 const candidate = {
   statementInvestmentOpening: true, currency: 'CLP', name: 'Investment checkpoint',

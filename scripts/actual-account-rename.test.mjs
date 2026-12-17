@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { classifyAccountRename, renameAccount } from './actual-account-rename.mjs';
+import { classifyAccountRename, renameAccount } from './actual-runtime/application/account-rename-operations.ts';
 
 const candidate={accountRename:true,currency:'CLP',account:'account-1',oldName:'CMR Falabella 7421',newName:'CMR Falabella',evidence:'La tarjeta renovada corresponde al mismo contrato.'};
 const initial=()=>({accounts:[{id:'account-1',name:'CMR Falabella 7421',closed:false,offbudget:false},{id:'account-2',name:'Otra',closed:false,offbudget:false}],payees:[{id:'payee-1',name:'CMR Falabella 7421',transfer_acct:'account-1'},{id:'payee-2',name:'Otra',transfer_acct:'account-2'}],transactions:[{id:'tx-1',account:'account-1',amount:-12300}],categories:[],rules:[],schedules:[],balances:{'account-1':-12300,'account-2':0}});

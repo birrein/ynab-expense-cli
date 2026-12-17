@@ -1,6 +1,6 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {mkdtemp,mkdir,rm} from 'node:fs/promises';import {tmpdir} from 'node:os';import {join} from 'node:path';
 import * as api from './actual-runtime/node_modules/@actual-app/api/dist/index.js';
-import {recordCrossCurrencyDebt} from './actual-cross-currency-debt.mjs';
+import {recordCrossCurrencyDebt} from './actual-runtime/adapters/cross-currency-debt-adapter.ts';
 test('official Actual API preserves the two categorized debt rows and balances in an isolated budget',async()=>{
  const tmp=await mkdtemp(join(tmpdir(),'actual-fx-debt-'));let ledger={};
  try{

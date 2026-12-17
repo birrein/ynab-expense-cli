@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { classifyFxCategory, ensureFxCategory } from './actual-investment-fx-categories.mjs';
+import { classifyFxCategory, ensureFxCategory } from './actual-runtime/application/investment-fx-category-operations.ts';
 
 const usd = { investmentFxCategory: true, currency: 'USD', name: 'Transferencias entre monedas / Salida USD', groupName: 'Transferencias entre monedas', isIncome: false, evidence: 'Category for an independently evidenced investment currency conversion.' };
 const clp = { investmentFxCategory: true, currency: 'CLP', name: 'Transferencias entre monedas / Entrada CLP', groupName: 'Income', isIncome: true, evidence: 'Category for an independently evidenced investment currency conversion.' };

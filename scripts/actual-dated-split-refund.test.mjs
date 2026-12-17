@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {classifyDatedSplitRefund,registerDatedSplitRefund} from './actual-dated-split-refund.mjs';
+import {classifyDatedSplitRefund,registerDatedSplitRefund} from './actual-runtime/application/dated-split-refund-operations.ts';
 
 function fixture(){
  const p={datedSplitPurchaseRefund:true,currency:'CLP',account:'card',payee:'store',purchaseDate:'2025-10-02',refundDate:'2025-10-03',purchaseAmount:-3831500,refundAmount:150300,purchaseSources:['1111111111111111','2222222222222222'],refundSources:['3333333333333333'],statementId:'statement123',orderId:'order12345',allocations:[{category:'food',net:2904200,refund:118600},{category:'care',net:777000,refund:31700}],evidence:'Verified complete receipt, initial charge and next-day refund; global discount allocated proportionally as an accounting estimate.'};

@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {classifyTwinSplitDedup,retireTwinSplitDedup} from './actual-twin-split-dedup.mjs';
+import {access} from 'node:fs/promises';
+import {classifyTwinSplitDedup} from './actual-runtime/domain/twin-split-dedup-policy.ts';
+import {retireTwinSplitDedup} from './actual-runtime/application/twin-split-dedup-operations.ts';
 
 const split=(id,date)=>({id,account:'a',date,amount:-1550000,is_parent:true,is_child:false,category:null,payee:null,cleared:false,reconciled:false,transfer_id:null,imported_id:null,schedule:null,subtransactions:[{id:id+'a',parent_id:id,is_child:true,account:'a',date,amount:-550000,category:'food'},{id:id+'b',parent_id:id,is_child:true,account:'a',date,amount:-1000000,category:'alcohol'}]});
 const fixture=()=>{const old=split('old','2024-12-28'),retained=split('retained','2024-12-27');return {p:{confirmedTwinSplitDedup:true,currency:'CLP',oldParent:old,retainedParent:retained,statementFileId:'statement123',userConfirmation:'The user confirmed these were the same purchase.',evidence:'Statement identifies a single charge and the user confirmed one purchase.'},s:{accounts:[{id:'a',closed:false,offbudget:false}],transactions:structuredClone([old,retained]),balances:{a:-3100000},categories:[],payees:[],rules:[],schedules:[]},l:{}}};
@@ -36,3 +38,4 @@ test('unrelated readback change leaves pending audit and cannot be marked comple
  const d={async requireRun(){return structuredClone(state)},async connect(){return{api}},async snapshot(){return structuredClone(live)},async backup(){return '/backup'},async json(){},async save(x){state=structuredClone(x)}};
  await assert.rejects(retireTwinSplitDedup(p,true,d),/Unrelated transaction changed/);assert.equal(state.historicalTwinSplitDeduplications.old.status,'pending');
 });
+test('legacy twin split dedup implementation is absent',async()=>{await assert.rejects(access(new URL('./actual-twin-split-dedup.mjs',import.meta.url)),{code:'ENOENT'});});

@@ -1,4 +1,4 @@
-import test from 'node:test';import assert from 'node:assert/strict';import * as policy from './actual-daily-policy.mjs';
+import test from 'node:test';import assert from 'node:assert/strict';import * as policy from './actual-runtime/application/credit-line-account-operations.ts';
 test('credit line account has evidence-bound classifier',()=>assert.equal(typeof policy.classifyCreditLineAccount,'function'));
 const c={verifiedCreditLineAccount:true,currency:'CLP',name:'Credit Line',statementFileId:'statement_123',openingDate:'2026-05-01',evidence:'Bank statement identifies account and zero initial utilization.'};
 const snap=()=>({accounts:[],payees:[],transactions:[],balances:{},categories:[],rules:[],schedules:[]});

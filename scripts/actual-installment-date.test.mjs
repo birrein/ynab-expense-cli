@@ -2,8 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 async function subject() {
-  try { return await import('./actual-installment-date.mjs'); }
-  catch (e) { if (e.code === 'ERR_MODULE_NOT_FOUND') assert.fail('Installment date correction is not implemented'); throw e; }
+  try {
+    const [policy, operations] = await Promise.all([
+      import('./actual-runtime/domain/installment-date-policy.ts'),
+      import('./actual-runtime/application/installment-date-operations.ts'),
+    ]);
+    return { classifyInstallmentDate: policy.classifyInstallmentDate, amendInstallmentDate: operations.amendInstallmentDate };
+  } catch (e) { if (e.code === 'ERR_MODULE_NOT_FOUND') assert.fail('Installment date correction is not implemented'); throw e; }
 }
 const tx = (id, date, n) => ({ id, account:'a', payee:'p', category:'c', amount:-1700700,
   date, notes:`Radar ${n}/12 #cuotas`, imported_id:null, is_parent:false, is_child:false,

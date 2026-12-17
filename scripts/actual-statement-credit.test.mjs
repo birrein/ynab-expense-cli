@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { classifyStatementCredit, pendingStatementCreditConflict, registerStatementCredit, resolveStatementCredit, reservedStatementCreditConflict } from './actual-statement-credit.mjs';
+import { BUDGETS } from './actual-runtime/domain/daily-policy.ts';
+import { classifyStatementCredit, pendingStatementCreditConflict, reservedStatementCreditConflict } from './actual-runtime/domain/statement-credit-policy.ts';
+import { registerStatementCredit, resolveStatementCredit } from './actual-runtime/application/statement-credit-operations.ts';
 
 function fixture() {
   const candidate = {
@@ -24,7 +26,7 @@ function fixture() {
 
 test('verified credit previews one uncategorized transaction and protects income widgets', () => {
   const { candidate, budget, widgets, ledger } = fixture();
-  const result = classifyStatementCredit(candidate, budget, ledger, widgets);
+  const result = classifyStatementCredit(candidate, budget, ledger, widgets, BUDGETS);
   assert.equal(result.action, 'create');
   assert.equal(result.category, null);
   assert.equal(result.label, 'Actual/Review');
@@ -42,7 +44,7 @@ test('incomplete evidence, nearby credits, reused source and unsafe widgets refu
     x => { x.widgets[0].meta.conditionsOp = 'or'; },
   ]) {
     const x = structuredClone(f); mutation(x);
-    assert.throws(() => classifyStatementCredit(x.candidate, x.budget, x.ledger, x.widgets));
+    assert.throws(() => classifyStatementCredit(x.candidate, x.budget, x.ledger, x.widgets, BUDGETS));
   }
 });
 
@@ -74,6 +76,7 @@ test('commit reserves source, excludes exact credit from income widgets and veri
     },
   };
   const deps = {
+    BUDGETS,
     async connect() { connects++; return { api, rt: {} }; },
     async snapshot() { return structuredClone(budget); },
     async readDashboard() { return structuredClone(widgets); },
@@ -103,6 +106,7 @@ test('a failed widget update leaves a durable pending intent and blocks a second
   let ledger = {}, writes = 0;
   const api = { async sync() {}, async shutdown() {}, async addTransactions() { writes++; } };
   const deps = {
+    BUDGETS,
     async connect() { return { api, rt: {} }; },
     async snapshot() { return structuredClone(f.budget); },
     async readDashboard() { return structuredClone(f.widgets); },
@@ -134,6 +138,7 @@ test('resolution preserves source and balance and retains the exclusion for an e
     async updateTransaction(id, fields) { Object.assign(budget.transactions.find(t => t.id === id), fields); },
   };
   const d = {
+    BUDGETS,
     async connect() { return { api, rt: {} }; }, async snapshot() { return structuredClone(budget); },
     async readDashboard() { return structuredClone(widgets); },
     async updateWidget(_rt, w) { widgets = widgets.map(x => x.id === w.id ? structuredClone(w) : x); },
@@ -171,7 +176,7 @@ test('interruption after the bank credit was written reserves its original sourc
     budget.balances[account] += entries[0].amount;
     throw new Error('simulated lost write response');
   } };
-  const d = { async connect() { return { api, rt: {} }; }, async snapshot() { return structuredClone(budget); },
+  const d = { BUDGETS, async connect() { return { api, rt: {} }; }, async snapshot() { return structuredClone(budget); },
     async readDashboard() { return structuredClone(widgets); },
     async updateWidget(_rt, w) { widgets = widgets.map(x => x.id === w.id ? structuredClone(w) : x); },
     async readState() { return structuredClone(ledger); }, async requireRun() { return structuredClone(ledger); },

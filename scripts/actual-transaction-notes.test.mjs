@@ -4,7 +4,7 @@ import { mkdtemp, writeFile, readFile, mkdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { classifyTransactionNotesAmendment, amendTransactionNotes } from './actual-transaction-notes.mjs';
+import { classifyTransactionNotesAmendment, amendTransactionNotes } from './actual-runtime/application/transaction-notes-operations.ts';
 
 const clone=structuredClone;
 function fixture(){
@@ -292,3 +292,35 @@ test('joined line repair uses backup and verifies full snapshot before audit',as
  assert(r.events.indexOf('backup')<r.events.indexOf('update'));assert.equal(r.events.filter(x=>x==='connect').length,2);
  assert.equal(r.saved.records.abc123.notesAmendments.at(-1).operation,'repair-note-lines');
 });
+
+for (const kind of ["gmail", "manual"]) {
+ test("duplicate " + kind + " source lines are retained while description changes", () => {
+  const {p,before,state}=fixture();
+  const id=kind === "gmail" ? "abc123" : "manual:coffee";
+  const line=kind === "gmail" ? "https://mail.google.com/mail/u/0/#all/"+id : "source="+id;
+  p.sourceType=kind; p.sourceId=id; p.sourceIds=[id];
+  p.oldNotes="Category pending.\n"+line+"\n"+line; p.oldText="Category pending.";
+  before.transactions[0].notes=p.oldNotes; before.transactions[0].imported_id=kind === "gmail" ? "gmail:"+id : id;
+  const rec={...state.records.abc123,sourceType:kind,sourceIds:[id]}; state.records={[id]:rec};
+  const snap=clone(before), ledger=clone(state);
+  const newNotes="Café americano confirmado por el usuario.\n"+line+"\n"+line;
+  const a=classifyTransactionNotesAmendment(p,before,state);
+  assert.deepEqual(a,{action:"amend-notes",id:"tx",oldNotes:p.oldNotes,newNotes,label:null});
+  assert.equal(a.newNotes.split(line).length-1,2); assert.deepEqual(before,snap); assert.deepEqual(state,ledger);
+ });
+ for (const failure of ["missing candidate", "missing ledger", "other transaction"]) {
+  test(kind+" duplicate source policy rejects "+failure+" without state changes",()=>{
+   const {p,before,state}=fixture(); const id=kind === "gmail" ? "abc123" : "manual:coffee";
+   const line=kind === "gmail" ? "https://mail.google.com/mail/u/0/#all/"+id : "source="+id;
+   p.sourceType=kind; p.sourceId=id; p.sourceIds=[id]; p.oldNotes="Category pending.\n"+line+"\n"+line;
+   before.transactions[0].notes=p.oldNotes; before.transactions[0].imported_id=kind === "gmail" ? "gmail:"+id : id;
+   const rec={...state.records.abc123,sourceType:kind,sourceIds:[id]}; state.records={[id]:rec};
+   if(failure === "missing candidate") { p.oldNotes += "\n"+(kind === "gmail" ? "https://mail.google.com/mail/u/0/#all/def456" : "source=manual:extra"); before.transactions[0].notes=p.oldNotes; }
+   if(failure === "missing ledger") state.records={};
+   if(failure === "other transaction") before.transactions.push({...before.transactions[1],id:"other",imported_id:kind === "gmail" ? "gmail:"+id : id,notes:line});
+   const snap=clone(before),ledger=clone(state);
+   const expected=failure === "other transaction" ? /Ambiguous amendment source/ : /Amendment source IDs differ/;
+   assert.throws(()=>classifyTransactionNotesAmendment(p,before,state),expected); assert.deepEqual(before,snap); assert.deepEqual(state,ledger);
+  });
+ }
+}

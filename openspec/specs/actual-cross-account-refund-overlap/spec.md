@@ -1,5 +1,7 @@
 # actual-cross-account-refund-overlap Specification
 
+> Historical specification: the operation was retired in `123b8d7`. The requirements below describe the former operation, not an available command. Existing audit records and pending-source protections remain in place.
+
 ## Purpose
 Preserve one correct net expense when documented purchase and refund produce an overlapping historical gross expense across an audited account migration.
 

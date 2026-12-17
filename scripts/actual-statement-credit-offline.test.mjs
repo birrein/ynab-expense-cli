@@ -4,7 +4,8 @@ import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as actual from './actual-runtime/node_modules/@actual-app/api/dist/index.js';
-import { registerStatementCredit, resolveStatementCredit } from './actual-statement-credit.mjs';
+import { BUDGETS } from './actual-runtime/domain/daily-policy.ts';
+import { registerStatementCredit, resolveStatementCredit } from './actual-runtime/application/statement-credit-operations.ts';
 
 test('official API verifies a pending statement credit and exact-source dashboard filter offline', async () => {
   const root = await mkdtemp(join(tmpdir(), 'actual-statement-credit-'));
@@ -34,6 +35,7 @@ test('official API verifies a pending statement credit and exact-source dashboar
         rules: await api.getRules(), schedules: await api.getSchedules() };
     };
     const d = {
+      BUDGETS,
       async connect() { rt = await actual.init({ dataDir: root }); await actual.loadBudget(budgetId);
         return { api: { ...actual, sync: async () => {} }, rt }; }, snapshot,
       async readDashboard() { return (await actual.runQuery(actual.q('dashboard').select('*'))).data; },

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {classifySplitAmount,correctSplitAmount} from './actual-split-amount.mjs';
+import {classifySplitAmount,correctSplitAmount} from './actual-runtime/application/historical-split-amount-operations.ts';
 const child=(id,amount,category)=>({id,amount,category,is_child:true,is_parent:false,parent_id:'tx',account:'a',date:'2024-12-06',payee:'merchant',notes:null});
 const parent={id:'tx',amount:-7226800,account:'a',date:'2024-12-06',payee:'merchant',category:null,is_parent:true,is_child:false,transfer_id:null,reconciled:false,schedule:null,imported_id:null,notes:null,subtransactions:[child('g',-4307800,'food'),child('h',-2919000,'home')]};
 const candidate={historicalSplitAmountCorrection:true,currency:'CLP',oldParent:parent,childId:'g',newChildAmount:-3307800,newParentAmount:-6226800,statementId:'statement123',merchantUrl:'https://www.tottus.cl/tottus-cl/orders/detail/764124601?packageNumber=100000391749',evidence:'Statement confirms net and itemized order identifies the matching food adjustment.'};

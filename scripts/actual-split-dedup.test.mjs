@@ -1,4 +1,4 @@
-import test from 'node:test';import assert from 'node:assert/strict';import {classifySplitDedup,retireSplitDedup} from './actual-split-dedup.mjs';
+import test from 'node:test';import assert from 'node:assert/strict';import {classifySplitDedup} from './actual-runtime/domain/split-dedup-policy.ts';import {retireSplitDedup} from './actual-runtime/application/split-dedup-operations.ts';
 const old={id:'old',account:'a',date:'2025-08-19',amount:-10000,payee:'oldbank',category:null,imported_id:null,notes:null,is_parent:true,is_child:false,transfer_id:null,reconciled:false,schedule:null,subtransactions:[{id:'c1',parent_id:'old',is_child:true,amount:-9000,category:'fees',notes:'interest'},{id:'c2',parent_id:'old',is_child:true,amount:-1000,category:'fees',notes:'tax'}]};
 const c1={id:'n1',account:'a',date:old.date,amount:-9000,category:'fees',payee:'bank',imported_id:'bank:one',transfer_id:null};const c2={...c1,id:'n2',amount:-1000,imported_id:'bank:two'};
 const p={historicalSplitDedup:true,currency:'CLP',oldParent:old,componentIds:['n1','n2'],statementFileId:'statement123',evidence:'Statement shows interest and tax, once each.'};

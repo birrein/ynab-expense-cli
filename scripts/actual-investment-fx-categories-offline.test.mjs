@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as api from './actual-runtime/node_modules/@actual-app/api/dist/index.js';
-import { ensureFxCategory } from './actual-investment-fx-categories.mjs';
+import { ensureFxCategory } from './actual-runtime/application/investment-fx-category-operations.ts';
 
 test('official API creates directional transfer categories in an isolated budget', async () => {
   const tmp = await mkdtemp(join(tmpdir(), 'actual-fx-categories-')); let ledger = {}, count = 0;

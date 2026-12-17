@@ -6,11 +6,11 @@ import path from 'node:path';
 import * as actual from './actual-runtime/node_modules/@actual-app/api/dist/index.js';
 
 async function subject() {
-  try { return await import('./actual-card-refinancing.mjs'); }
-  catch (error) {
-    if (error.code === 'ERR_MODULE_NOT_FOUND') assert.fail('Refinancing validation is not implemented');
-    throw error;
-  }
+  const [{ classifyRefinancing }, { createRefinancing }] = await Promise.all([
+    import('./actual-runtime/domain/card-refinancing-policy.ts'),
+    import('./actual-runtime/adapters/card-refinancing-adapter.ts'),
+  ]);
+  return { classifyRefinancing, createRefinancing };
 }
 
 const candidate = () => ({
