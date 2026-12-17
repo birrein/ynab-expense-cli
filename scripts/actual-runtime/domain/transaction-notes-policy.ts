@@ -71,7 +71,8 @@ export function replacement(p:NotesCandidate):string {
  const original=isRepair?p.priorNotes!:p.oldNotes;
  if(isRepair){assert.equal(p.sourceType??'gmail','gmail','Repair requires Gmail evidence');assert.equal(p.sourceIds.length,1,'Repair requires exactly one Gmail source');assert(p.priorNotes!.includes('\n')&&!p.priorNotes!.includes('\r'),'Repair requires prior multiline notes');assert.equal(p.priorNotes!.replaceAll('\n',''),p.oldNotes,'Current notes are not exactly joined prior lines');}
  const sources=p.sourceType==='manual'?[...original.matchAll(/^source=(manual:[a-z0-9:_-]+)$/gm)].map(m=>m[1]):[...original.matchAll(/^https:\/\/mail\.google\.com\/mail\/u\/0\/#all\/([a-f0-9]+)$/gm)].map(m=>m[1]);
- sameSources(sources,p.sourceIds);
+ // Repeated Gmail links or manual source lines are preserved verbatim; compare unique provenance IDs against authoritative sourceIds.
+ sameSources([...new Set(sources)],p.sourceIds);
  if(isRepair)return prefixNoteTags(p.priorNotes!);
  if(isPrefix)return prefixNoteTags(p.oldNotes);
  if(isTag){
