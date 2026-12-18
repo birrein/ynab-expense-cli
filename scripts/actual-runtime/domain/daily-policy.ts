@@ -32,12 +32,14 @@ type Candidate = {
  sourceType?: 'gmail' | 'manual'; refundOf?: string; refundSplitParent?: RefundSplitParent;
  crossAccountRefund?: CrossAccountRefund; distinctPurchaseReason?: string; splits?: CandidateSplit[];
  resolveId?: string;
+ splitFromCategory?: string;
 };
 type CrossAccountRefund = { originalAccount: string; bankSourceId: string; merchantSourceId: string };
 type Transaction = {
  id: string; account?: string; date?: string; amount: number; category?: string | null; imported_id?: string | null;
  notes?: string; transfer_id?: string | null; is_parent?: boolean; is_child?: boolean; reconciled?: boolean;
  schedule?: string | null; subtransactions?: Transaction[]; parent_id?: string;
+ payee?: string | null; payee_name?: string; [key: string]: unknown;
 };
 type RefundSplitParent = { oldParent: Transaction; statementFileId: string; merchantSourceId: string };
 type Installment = { number: number; total: number; date: string; amount: number };
@@ -97,6 +99,9 @@ export function validateCandidate(c: Candidate): Candidate {
  if(c.sourceType==='manual')assert(c.sourceIds.length===1&&/^manual:[a-z0-9:_-]+$/.test(c.sourceId),'Manual source needs one stable manual: ID');
  if(c.distinctPurchaseReason!==undefined) assert(typeof c.distinctPurchaseReason==='string'&&c.distinctPurchaseReason.trim(),'Invalid distinct purchase reason');
  assert(c.category==null||typeof c.category==='string','Invalid category');
+ if(Object.hasOwn(c,'resolveId')) assert(typeof c.resolveId==='string'&&c.resolveId.trim(),'Resolution needs an existing transaction ID');
+ if(c.splitFromCategory!==undefined) assert(c.splits?.every(split=>split.notes===undefined||typeof split.notes==='string'),'Invalid split notes');
+ if(c.splitFromCategory!==undefined) assert(c.resolveId&&c.splits?.length===2&&c.splits.some(split=>split.category===c.splitFromCategory)&&c.splits.some(split=>split.category!==c.splitFromCategory),'A categorized expense split must retain part of its original category');
  if(c.splits){
   assert(c.category==null,'Split parent must not have category');
   assert(c.splits.length>0&&c.splits.every(x=>Number.isSafeInteger(x.amount)&&x.amount<0&&typeof x.category==='string'&&x.category),'Invalid splits');
@@ -345,9 +350,10 @@ export function applySimplePayeeCategoryRule(c: Candidate,payees: PayeeRecord[],
 export function classifyCandidate(c: Candidate,transactions: Transaction[]){
  validateCandidate(c);
  const label=c.sourceType==='manual'?null:c.category||c.splits?'Actual/Registered':'Actual/Review';
- const sameSource=transactions.filter(t=>c.sourceIds.some(id=>t.imported_id===candidateImportedId(c,id)||(c.sourceType==='manual'?t.notes?.split('\n').includes(`source=${id}`):t.notes?.includes(`https://mail.google.com/mail/u/0/#all/${id}`))));
+ const sameSource=transactions.filter(t=>c.sourceIds.some(id=>t.imported_id===candidateImportedId(c,id)||(c.sourceType==='manual'?t.notes?.split('\n').includes(`source=${id}`):(c.splitFromCategory?t.notes?.split('\n').includes(`https://mail.google.com/mail/u/0/#all/${id}`):t.notes?.includes(`https://mail.google.com/mail/u/0/#all/${id}`)))));
  assert(sameSource.length<=1,'Multiple transactions for source; manual review required');
  if(sameSource.length) return {action:'existing',label,id:sameSource[0].id};
+ assert(!c.resolveId,'No existing transaction matches the resolution source');
  const similar=transactions.filter(t=>t.account===c.account&&t.amount===c.amount&&dateOK(t.date)&&Math.abs(Date.parse(t.date)-Date.parse(c.date))<=3*86400000);
  if(similar.length) return {action:'create',label,similarIds:similar.map(t=>t.id)};
  return {action:'create',label};
@@ -363,12 +369,21 @@ export function verifyTransaction(c: Candidate,t: Transaction): void {
   assert.deepEqual(canonical(t.subtransactions),canonical(c.splits));
  }else assert.equal(t.category??null,c.category??null,'Readback category mismatch');
 }
-export function validateResolution(c: Candidate,t: Transaction){
+export function validateResolution(c: Candidate,t: Transaction,transactions: Transaction[]=[]){
  validateCandidate(c);
  assert(typeof c.resolveId==='string'&&c.resolveId.trim(),'Resolution needs an existing transaction ID');
  assert(t&&t.id===c.resolveId,'Resolution transaction mismatch');
- assert(!t.category&&!t.is_parent&&!t.is_child&&!t.transfer_id&&!t.subtransactions?.length,'Only a simple uncategorized transaction can be resolved');
- const base={...c};delete base.resolveId;delete base.splits;base.category=null;
+ if(c.splitFromCategory===undefined) assert(!t.category&&!t.is_parent&&!t.is_child&&!t.transfer_id&&!t.subtransactions?.length,'Only a simple uncategorized transaction can be resolved');
+ if(c.splitFromCategory!==undefined) {
+  assert(!t.is_parent&&!t.is_child&&!t.transfer_id&&!t.subtransactions?.length,'Only a simple uncategorized transaction can be resolved');
+  assert(!transactions.some(item=>item.notes?.split('\n').includes(`refundOf=${t.id}`)),'Existing refund links to this transaction');
+  assert(t.category===c.splitFromCategory,'Original category differs from split request');
+  assert(!t.reconciled&&!t.schedule,'Cannot split a reconciled or scheduled expense');
+  const expectedSources=c.sourceIds.map(id=>c.sourceType==='manual'?`source=${id}`:`https://mail.google.com/mail/u/0/#all/${id}`);
+  const foundSources=(t.notes??'').split('\n').filter(line=>line.startsWith('https://mail.google.com/mail/u/0/#all/')||line.startsWith('source='));
+  assert.deepEqual([...foundSources].sort(),[...expectedSources].sort(),'Original source set does not match transaction provenance');
+ }
+ const base={...c};delete base.resolveId;delete base.splits;delete base.splitFromCategory;base.category=c.splitFromCategory??null;
  verifyTransaction(base,t);
  if(c.splits)return {kind:'split',id:t.id};
  assert(c.category&&!c.splits,'Resolution needs one category or a verified split');

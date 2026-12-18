@@ -88,7 +88,7 @@ const { removeCandidate } = createDailyRemovalOperations({
  reservedStatementCreditConflict, hasPendingMixedSplit: mixedSplitPending, mixedSplitSourceConflict: mixedSplitConflict,
  mixedComponentSourceConflict: mixedComponentConflict, hasPendingMixedComponent: mixedComponentPending, uberCashReservedSourceConflict: reconstructionConflict,
 });
-const { expenseFinancial } = createDailyExpenseOperations({ BUDGETS, connect, snapshot, backup, json, requireRun, save, equal });
+const { expenseFinancial } = createDailyExpenseOperations({ BUDGETS, connect, snapshot, backup, json, requireRun, readState: state, save, equal });
 const { financial } = createDailyFinancialDispatcher({
  BUDGETS, root, option, dailyWriteLock, connect, snapshot, backup, requireRun, state, save, json,
  assertNoPendingCrossCurrencyDebt, today, equal, installmentFinancial, remainingInstallmentFinancial,
